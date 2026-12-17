@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AppCompat theme hosts Compose; the Compose MaterialTheme does the visual styling.
+         Light only, matching the Compose theme; system bars are set in MainActivity. -->
+    <style name="Theme.DekhBhaal" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">@color/db_background</item>
+    </style>
+</resources>

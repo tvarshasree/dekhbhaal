@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sunshine & Citrus values needed outside Compose (window background before Compose draws, launcher icon). -->
+    <color name="db_background">#FFFFF5E5</color>
+    <color name="ic_launcher_background">#FF3D8790</color>
+</resources>

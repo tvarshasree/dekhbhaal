@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DekhBhaal mark: a golden chick under an ivory "care" arc, on the teal launcher background.
+  Golden yellow body, tangerine beak and feet. Everything sits inside the 66-unit adaptive-icon
+  safe zone (centre 54,54). Also used as the monochrome (themed) icon, where only alpha is used.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Care arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFF5E5"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M27,60 A27,27 0 0,1 81,60" />
+    <!-- Body and head -->
+    <path
+        android:fillColor="#FFF5C842"
+        android:pathData="M40,67 a17,14.5 0 1,0 34,0 a17,14.5 0 1,0 -34,0 Z
+            M36.5,51 a10.5,10.5 0 1,0 21,0 a10.5,10.5 0 1,0 -21,0 Z" />
+    <!-- Beak -->
+    <path
+        android:fillColor="#FFF28A35"
+        android:pathData="M37.5,49.5 L31,52.5 L37.5,55.5 Z" />
+    <!-- Eye -->
+    <path
+        android:fillColor="#FF2A2723"
+        android:pathData="M43.1,49 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 Z" />
+    <!-- Wing -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFD9A514"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M54,66 Q61,73 68,64" />
+    <!-- Feet -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFF28A35"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M52,81 L52,85 M60,81 L60,85" />
+</vector>
