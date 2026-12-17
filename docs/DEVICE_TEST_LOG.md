@@ -3,6 +3,22 @@
 Record every physical/emulator result here with the exact device, Android version and app version.
 Nothing is reported as working on a device until it appears in this log.
 
+## Status summary (updated 2026-12-17)
+
+| Milestone | Status | Checkpoint |
+|---|---|---|
+| P0-1 Skeleton, roles, EN/HI | ✅ Confirmed: automated checks + physical test on Phone A (Moto G57 Power, Android 17) | commit `0764ece`, branch `p0-1-skeleton-and-design` |
+| Design system v1 "Sunshine & Citrus" | ✅ Confirmed: automated checks + physical test on Phone A | commit `0764ece` |
+| P0-2 Charging monitor | Not started: plan awaiting approval | — |
+
+**Pending (explicitly not yet done; do not report as passed):**
+| Item | Applies to | Status |
+|---|---|---|
+| Physical test on Phone B, OPPO A79 5G (Android version also unknown) | P0-1, Design v1 | ⏳ Pending: phone not yet connected |
+| Hindi copy review by a native speaker | P0-1, Design v1 (all Hindi strings) | ⏳ Pending: screenshots ready in `screenshots/p0-1` and `screenshots/design-v1` |
+| Themed (monochrome) app icon on a launcher with themed icons on | Design v1 | ⏳ Pending |
+| Android 15 emulator pass | P0-1 | ⏳ Planned in P1-6 |
+
 ## Devices
 | Role | Model | Android version | Security patch | Notes |
 |---|---|---|---|---|
