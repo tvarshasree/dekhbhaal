@@ -1,0 +1,38 @@
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/.externalNativeBuild/
+android/.cxx/
+*.apk
+*.aab
+
+# Firebase client config (template is committed as google-services.json.example)
+android/app/google-services.json
+
+# Signing
+*.jks
+*.keystore
+
+# Backend
+backend/node_modules/
+backend/.aws-sam/
+backend/samconfig.toml
+backend/dist/
+
+# Secrets — never commit
+*.pem
+*service-account*.json
+.env
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db
