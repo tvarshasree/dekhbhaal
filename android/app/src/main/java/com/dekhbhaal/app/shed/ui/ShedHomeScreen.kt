@@ -108,11 +108,19 @@ fun ShedHomeScreen(
             )
         }
 
-        if (uiState.credentialStorageDegraded || uiState.reauthReason != null) {
+        val cloudAccessProblem = uiState.credentialStorageDegraded || uiState.reauthReason != null
+        if (cloudAccessProblem && uiState.isShedRegistered) {
+            // No action: setup would create a second shed, and there is no restore route yet.
+            NoteCard(
+                title = stringResource(R.string.shed_reauth_title),
+                message = stringResource(R.string.shed_reauth_message),
+                icon = DekhBhaalIcons.Attention,
+            )
+        } else if (cloudAccessProblem) {
             val message = if (uiState.credentialStorageDegraded) {
                 stringResource(R.string.shed_keystore_degraded_message)
             } else {
-                stringResource(R.string.shed_reauth_message)
+                stringResource(R.string.shed_setup_intro)
             }
             ActionCard(
                 title = stringResource(R.string.shed_reauth_title),

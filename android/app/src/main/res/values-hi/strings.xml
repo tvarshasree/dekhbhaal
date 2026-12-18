@@ -149,13 +149,13 @@
     <string name="pairing_expires_at">%1$s तक मान्य</string>
     <string name="pairing_rank_primary">मुख्य देखभाल करने वाला</string>
     <string name="pairing_rank_backup">बैकअप %1$d</string>
-    <string name="pairing_owner_reauth_note">मालिक सत्र की अवधि समाप्त हो गई है या रद्द कर दी गई है। नया कोड बनाने के लिए फिर से प्रमाणीकरण करें; निगरानी जारी है।</string>
+    <string name="pairing_owner_reauth_note">मालिक सत्र की अवधि समाप्त हो गई है या रद्द कर दी गई है। अभी नया कोड नहीं बनाया जा सकता; निगरानी जारी है।</string>
 
     <string name="shed_offline_banner_title">ऑफ़लाइन — घटनाएँ फ़ोन में सहेजी जा रही हैं</string>
     <string name="shed_offline_banner_message">बिजली की घटनाएँ फ़ोन में सुरक्षित हैं और इंटरनेट आने पर अपने-आप सिंक हो जाएँगी।</string>
-    <string name="shed_reauth_title">फिर से प्रमाणीकरण आवश्यक है</string>
-    <string name="shed_reauth_message">क्लाउड पहुँच नवीनीकरण की आवश्यकता है। लंबित घटनाएँ फ़ोन में सुरक्षित हैं और दोबारा जुड़ने पर सिंक होंगी।</string>
-    <string name="shed_keystore_degraded_message">फ़ोन का सुरक्षित कुंजी संग्रहण उपलब्ध नहीं हो सका। स्थानीय घटनाएँ सुरक्षित हैं; कृपया इस शेड फ़ोन को फिर से जोड़ें।</string>
+    <string name="shed_reauth_title">क्लाउड से जुड़ने में समस्या</string>
+    <string name="shed_reauth_message">इस शेड की क्लाउड पहुँच नवीनीकृत नहीं हो सकी, और इसे बहाल करने की सुविधा अभी उपलब्ध नहीं है। निगरानी जारी है और घटनाएँ इस फ़ोन में सुरक्षित हैं।</string>
+    <string name="shed_keystore_degraded_message">फ़ोन का सुरक्षित कुंजी संग्रहण उपलब्ध नहीं हो सका। स्थानीय घटनाएँ सुरक्षित हैं।</string>
     <string name="action_setup_shed">शेड जोड़ें</string>
     <string name="action_reauth_shed">शेड फिर से जोड़ें</string>
     <string name="action_add_caretaker">देखभाल करने वाला जोड़ें</string>

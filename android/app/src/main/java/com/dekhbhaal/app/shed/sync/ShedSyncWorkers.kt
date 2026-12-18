@@ -42,7 +42,9 @@ class AndroidShedWorkScheduler(context: Context) : ShedWorkScheduler {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_INITIAL_SEC, TimeUnit.SECONDS)
             .addTag(UNIQUE_OUTBOX_WORK)
             .build()
-        workManager.enqueueUniqueWork(UNIQUE_OUTBOX_WORK, ExistingWorkPolicy.KEEP, req)
+        // REPLACE so a new event is not held behind an earlier attempt's exponential backoff. Cancelling a
+        // running upload is safe: rows stay PENDING and the server de-duplicates by eventId.
+        workManager.enqueueUniqueWork(UNIQUE_OUTBOX_WORK, ExistingWorkPolicy.REPLACE, req)
     }
 
     override fun scheduleDelayedOutboxRetry(delaySeconds: Long) {
@@ -78,6 +80,15 @@ class AndroidShedWorkScheduler(context: Context) : ShedWorkScheduler {
             heartbeatReq,
         )
 
+        // Safety net: drains rows left behind by a failed or auth-paused one-shot sync.
+        workManager.enqueueUniquePeriodicWork(
+            UNIQUE_OUTBOX_PERIODIC,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<OutboxSyncWorker>(HEARTBEAT_INTERVAL_MINUTES, TimeUnit.MINUTES)
+                .setConstraints(connectedConstraint)
+                .build(),
+        )
+
         val refreshReq = PeriodicWorkRequestBuilder<TokenRefreshWorker>(
             REFRESH_INTERVAL_HOURS,
             TimeUnit.HOURS,
@@ -98,10 +109,12 @@ class AndroidShedWorkScheduler(context: Context) : ShedWorkScheduler {
         workManager.cancelUniqueWork(UNIQUE_HEARTBEAT_ONESHOT)
         workManager.cancelUniqueWork(UNIQUE_HEARTBEAT_PERIODIC)
         workManager.cancelUniqueWork(UNIQUE_REFRESH_PERIODIC)
+        workManager.cancelUniqueWork(UNIQUE_OUTBOX_PERIODIC)
     }
 
     companion object {
         const val UNIQUE_OUTBOX_WORK = "dekhbhaal_shed_outbox_sync"
+        const val UNIQUE_OUTBOX_PERIODIC = "dekhbhaal_shed_outbox_periodic"
         const val UNIQUE_OUTBOX_RETRY_WORK = "dekhbhaal_shed_outbox_delayed_retry"
         const val UNIQUE_HEARTBEAT_ONESHOT = "dekhbhaal_shed_heartbeat_once"
         const val UNIQUE_HEARTBEAT_PERIODIC = "dekhbhaal_shed_heartbeat_periodic"
@@ -169,6 +182,7 @@ class TokenRefreshWorker(
         val container = (applicationContext as DekhBhaalApp).container
         val deviceOutcome = container.apiGateway.proactiveRefreshIfNeeded(CredentialScope.DEVICE)
         val ownerOutcome = container.apiGateway.proactiveRefreshIfNeeded(CredentialScope.OWNER)
+        if (deviceOutcome is RefreshOutcome.Success) container.workScheduler.enqueueOutboxSync()
         return when {
             deviceOutcome is RefreshOutcome.TransientFailure ||
                 ownerOutcome is RefreshOutcome.TransientFailure -> Result.retry()

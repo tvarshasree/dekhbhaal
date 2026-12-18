@@ -229,7 +229,16 @@ describe('P0-4 Edge Cases: Validation, Concurrency, Chronological Sort, Sync Pag
       authenticateBearer(`Bearer ${expToken}`, { doc: env.doc, config: env.config, nowMs: () => env.nowMs }),
     ).rejects.toMatchObject({ statusCode: 401, code: 'TOKEN_EXPIRED' });
     const gwExpired = await env.callAuthorizer(`Bearer ${expToken}`);
-    expect(gwExpired.isAuthorized).toBe(false);
+    expect(gwExpired.context).toEqual({ authError: 'TOKEN_EXPIRED' });
+    const gwExpiredApi = await env.callApi({
+      method: 'POST',
+      path: '/v1/devices/refresh',
+      headers: { Authorization: `Bearer ${expToken}` },
+      useGatewayAuthorizer: true,
+      body: { refreshOpId: 'expired-refresh-op' },
+    });
+    expect(gwExpiredApi.statusCode).toBe(401);
+    expect(gwExpiredApi.body).toMatchObject({ error: { code: 'TOKEN_EXPIRED' } });
     env.setNowMs(savedNow);
   });
 
@@ -515,6 +524,17 @@ describe('P0-4 Edge Cases: Validation, Concurrency, Chronological Sort, Sync Pag
       useGatewayAuthorizer: true,
     });
     expect(crossInc.statusCode).toBe(403);
+
+    const crossWrite = await env.callApi({
+      method: 'POST',
+      path: `/v1/sheds/${shedB}/events/batch`,
+      headers: { Authorization: `Bearer ${tokenB}` },
+      useGatewayAuthorizer: true,
+      body: {
+        events: [{ eventId: 'evt-cross-write', incidentId: revInc, type: 'CHARGING_RESUMED', occurredAt: t2 }],
+      },
+    });
+    expect(crossWrite.body.results).toMatchObject([{ status: 'rejected', error: { code: 'NOT_A_MEMBER' } }]);
 
     const missingInc = await env.callApi({
       method: 'GET',

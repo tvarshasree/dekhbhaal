@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -114,6 +115,10 @@ class ShedHomeViewModel(
     init {
         viewModelScope.launch {
             serviceController.reconcileAfterLaunch()
+            if (settingsStore.settings.first().isShedRegistered) {
+                workScheduler?.ensurePeriodicWork()
+                workScheduler?.enqueueOutboxSync()
+            }
         }
     }
 

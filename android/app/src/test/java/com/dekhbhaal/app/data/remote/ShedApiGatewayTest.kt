@@ -190,4 +190,31 @@ class ShedApiGatewayTest {
         )
         assertEquals(BatchUploadOutcome.RetryableFailure(retryAfterSeconds = 73L, errorCode = "RATE_LIMITED"), outcome)
     }
+
+    @Test
+    fun uploadRejectionWithoutApiErrorEnvelopeKeepsEventsRetryable() = runTest {
+        val nowMs = 1_700_000_000_000L
+        val credStore = KeystoreCredentialStore(InMemoryPreferencesDataStore(), PassThroughTestCipher())
+        credStore.saveCredentials(
+            StoredCredentials(deviceToken = "dev-tok-1", deviceTokenExpiresAtMs = nowMs + 25L * 24 * 60 * 60 * 1000),
+        ).getOrThrow()
+        val gw = gateway(SettingsStore(InMemoryPreferencesDataStore()), credStore, nowMs)
+
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"message":"Forbidden"}"""))
+        val outcome = gw.uploadPendingBatch("s-1", emptyList())
+
+        assertEquals(BatchUploadOutcome.RetryableFailure(retryAfterSeconds = null, errorCode = "INTERNAL"), outcome)
+    }
+
+    @Test
+    fun setupOnARegisteredShedNeverCreatesASecondOne() = runTest {
+        val settingsStore = SettingsStore(InMemoryPreferencesDataStore())
+        settingsStore.saveShedRegistration("f-1", "Farm", "s-1", "Shed", "Owner", "u-1", "d-1", "o-1")
+        val gw = gateway(settingsStore, KeystoreCredentialStore(InMemoryPreferencesDataStore(), PassThroughTestCipher()))
+
+        val outcome = gw.completeSetupOrRecover("Farm", "Shed", "Owner", "en", "1.0")
+
+        assertEquals(SetupOutcome.ApiFailure(409, "SETUP_ALREADY_COMPLETED"), outcome)
+        assertEquals(0, server.requestCount)
+    }
 }

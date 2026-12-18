@@ -528,7 +528,7 @@ Resources:
     Properties:
       FunctionName: !Sub dekhbhaal-${Stage}-authorizer
       CodeUri: .
-      Handler: src/handlers/authorizer.handler
+      Handler: authorizer.handler
       Role: !GetAtt AuthorizerRole.Arn
     Metadata:
       BuildMethod: esbuild
@@ -545,7 +545,7 @@ Resources:
     Properties:
       FunctionName: !Sub dekhbhaal-${Stage}-api
       CodeUri: .
-      Handler: src/handlers/api.handler
+      Handler: api.handler
       Role: !GetAtt ApiRole.Arn
       Environment:
         Variables:
@@ -630,7 +630,7 @@ Resources:
     Properties:
       FunctionName: !Sub dekhbhaal-${Stage}-notifier
       CodeUri: .
-      Handler: src/handlers/notifier.handler
+      Handler: notifier.handler
       Role: !GetAtt NotifierRole.Arn
       Events:
         IncidentsInsertStream:

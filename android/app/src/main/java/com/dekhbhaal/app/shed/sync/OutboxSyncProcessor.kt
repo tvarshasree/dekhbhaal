@@ -8,6 +8,8 @@ import com.dekhbhaal.app.data.remote.BatchUploadOutcome
 import com.dekhbhaal.app.data.remote.EventUploadDto
 import com.dekhbhaal.app.data.remote.ShedApiGateway
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 
 sealed interface OutboxSyncResult {
@@ -31,7 +33,12 @@ class OutboxSyncProcessor(
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
 
-    suspend fun syncOnce(): OutboxSyncResult {
+    private val mutex = Mutex()
+
+    /** Serialized: the one-shot, delayed-retry and periodic workers may overlap. */
+    suspend fun syncOnce(): OutboxSyncResult = mutex.withLock { drain() }
+
+    private suspend fun drain(): OutboxSyncResult {
         val settings = settingsStore.settings.first()
         if (settings.role != PhoneRole.SHED || !settings.isShedRegistered) {
             return OutboxSyncResult.Skipped

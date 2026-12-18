@@ -359,9 +359,9 @@ export async function createTestEnv(initialNowMs = Date.parse('2026-12-18T10:00:
         const authRes = await callAuthorizer(authHeader, req.path);
         if (!authRes.isAuthorized) {
           return {
-            statusCode: 401,
-            body: { error: { code: 'UNAUTHENTICATED', message: 'Authorizer denied request' } },
-            raw: { statusCode: 401 },
+            statusCode: 403,
+            body: { message: 'Forbidden' },
+            raw: { statusCode: 403 },
           };
         }
         lambdaCtx = authRes.context;

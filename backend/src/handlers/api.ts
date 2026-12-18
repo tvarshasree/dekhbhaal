@@ -4,7 +4,7 @@ import { newId } from '../lib/crypto';
 import type { AuthContext, DeviceRole, TokenScope, UserRole } from '../lib/authz';
 import { loadConfig, type BackendConfig } from '../lib/config';
 import { createDynamoClients } from '../lib/dynamo';
-import { ApiError, errorResponse } from '../lib/errors';
+import { ApiError, errorResponse, type ApiErrorCode } from '../lib/errors';
 import { defaultLogger, type RedactingLogger } from '../lib/logger';
 import { JoinRateLimiter } from '../lib/rateLimit';
 import { headerOf } from '../lib/validation';
@@ -34,6 +34,10 @@ function authFromEventOrToken(event: APIGatewayProxyEventV2, deps: ApiDeps): Pro
       authorizer?: { lambda?: Record<string, string> };
     }
   )?.authorizer?.lambda;
+
+  if (lambdaCtx?.authError) {
+    return Promise.reject(new ApiError(401, lambdaCtx.authError as ApiErrorCode, 'Authentication failed.'));
+  }
 
   if (lambdaCtx && lambdaCtx.deviceId && lambdaCtx.userId && lambdaCtx.shedId && lambdaCtx.tokenScope) {
     return Promise.resolve({

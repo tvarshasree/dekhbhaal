@@ -301,6 +301,14 @@ async function processSingleEvent(
           await deps.doc.send(new GetCommand({ TableName: deps.config.incidentsTable, Key: { incidentId } }))
         ).Item as IncidentRow | undefined;
 
+        if (existingInc && existingInc.shedId !== shedId) {
+          return {
+            eventId: ev.eventId,
+            status: 'rejected',
+            error: { code: 'NOT_A_MEMBER', message: 'Incident belongs to another shed.', retryable: false },
+          };
+        }
+
         if (ev.type === 'POSSIBLE_POWER_INTERRUPTION') {
           if (!existingInc) {
             const alertPlan = buildFrozenAlertPlan(shed, shedUsers);

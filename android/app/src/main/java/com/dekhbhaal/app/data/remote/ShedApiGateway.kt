@@ -77,9 +77,22 @@ class ShedApiGateway(
         language: String,
         appVersion: String,
     ): SetupOutcome {
+        val registered = settingsStore.settings.first().isShedRegistered
         val existingCreds = credentialStore.readCredentials().getOrElse {
-            settingsStore.setAuthErrorState("KEYSTORE_UNAVAILABLE", storageDegraded = true)
-            return SetupOutcome.KeystoreUnavailable
+            // An unregistered phone has no access to lose, so an unreadable blob is cleared instead of
+            // blocking setup forever.
+            val cleared = if (registered) null else {
+                credentialStore.quarantineCorruptedData()
+                credentialStore.readCredentials().getOrNull()
+            }
+            cleared ?: run {
+                settingsStore.setAuthErrorState("KEYSTORE_UNAVAILABLE", storageDegraded = true)
+                return SetupOutcome.KeystoreUnavailable
+            }
+        }
+        // Setup with a fresh key would create a second shed and orphan this one's caretakers and events.
+        if (registered && existingCreds.pendingSetupIdempotencyKey == null) {
+            return SetupOutcome.ApiFailure(409, "SETUP_ALREADY_COMPLETED")
         }
 
         val idempotencyKey = existingCreds.pendingSetupIdempotencyKey ?: UUID.randomUUID().toString()
@@ -318,7 +331,8 @@ class ShedApiGateway(
             return BatchUploadOutcome.Success(body.results)
         }
 
-        val errCode = parseErrorCode(resp) ?: "INTERNAL"
+        val apiCode = parseErrorCode(resp)
+        val errCode = apiCode ?: "INTERNAL"
         if (resp.code() == 410 && errCode == "CURSOR_EXPIRED") {
             return BatchUploadOutcome.CursorExpired
         }
@@ -329,7 +343,9 @@ class ShedApiGateway(
         if (resp.code() == 429) {
             return BatchUploadOutcome.RetryableFailure(parseRetryAfterSeconds(resp) ?: 60L, errCode)
         }
-        if (resp.code() == 409 || resp.code() >= 500) {
+        // Without our error envelope the response did not come from the API (gateway, proxy, wrong URL):
+        // never reject queued events on it.
+        if (apiCode == null || resp.code() == 409 || resp.code() >= 500) {
             return BatchUploadOutcome.RetryableFailure(parseRetryAfterSeconds(resp), errCode)
         }
         return BatchUploadOutcome.NonRetryableBatchFailure(errCode)

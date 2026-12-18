@@ -154,13 +154,13 @@
     <string name="pairing_expires_at">Valid until %1$s</string>
     <string name="pairing_rank_primary">Primary caretaker</string>
     <string name="pairing_rank_backup">Backup %1$d</string>
-    <string name="pairing_owner_reauth_note">Owner pairing session expired or was revoked. Re-authenticate the shed owner session to create new codes; power monitoring continues.</string>
+    <string name="pairing_owner_reauth_note">Owner pairing session expired or was revoked. New codes cannot be created yet; power monitoring continues.</string>
 
     <string name="shed_offline_banner_title">Offline — saving events locally</string>
     <string name="shed_offline_banner_message">Power events are saved on this phone and will sync automatically when internet returns.</string>
-    <string name="shed_reauth_title">Re-authentication needed</string>
-    <string name="shed_reauth_message">Cloud access needs renewal or repair. Pending events remain safe on this phone and will sync after re-authentication.</string>
-    <string name="shed_keystore_degraded_message">Device secure key storage became unavailable. Local monitoring events are preserved; please re-register this shed phone.</string>
+    <string name="shed_reauth_title">Cloud access problem</string>
+    <string name="shed_reauth_message">Cloud access for this shed could not be renewed, and restoring it is not available yet. Monitoring continues and events stay saved on this phone.</string>
+    <string name="shed_keystore_degraded_message">Secure key storage on this phone became unavailable. Local monitoring events are preserved.</string>
     <string name="action_setup_shed">Connect shed</string>
     <string name="action_reauth_shed">Re-authenticate shed</string>
     <string name="action_add_caretaker">Add caretaker</string>

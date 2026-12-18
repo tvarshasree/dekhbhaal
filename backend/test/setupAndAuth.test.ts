@@ -279,7 +279,7 @@ describe('P0-4 Setup, Recovery, Auth, Token Refresh, and Pairing', () => {
     ).rejects.toMatchObject({ statusCode: 401, code: 'TOKEN_ROTATED' });
 
     const authExpiredPrev = await env.callAuthorizer(`Bearer ${token0}`);
-    expect(authExpiredPrev.isAuthorized).toBe(false);
+    expect(authExpiredPrev.context).toEqual({ authError: 'TOKEN_ROTATED' });
 
     // Current token works until revoked.
     const authCurrentOk = await env.callAuthorizer(`Bearer ${tokenAfterRetry}`);
@@ -300,8 +300,8 @@ describe('P0-4 Setup, Recovery, Auth, Token Refresh, and Pairing', () => {
 
     const authRevokedCurrent = await env.callAuthorizer(`Bearer ${tokenAfterRetry}`);
     const authRevokedPrev = await env.callAuthorizer(`Bearer ${token0}`);
-    expect(authRevokedCurrent.isAuthorized).toBe(false);
-    expect(authRevokedPrev.isAuthorized).toBe(false);
+    expect(authRevokedCurrent.context).toEqual({ authError: 'TOKEN_REVOKED' });
+    expect(authRevokedPrev.context).toEqual({ authError: 'TOKEN_REVOKED' });
   });
 
   it('enforces SHED_OWNER vs SHED_DEVICE vs CARETAKER roles, cross-shed isolation, max 3 concurrent pairing codes, expiry before TTL, and join rate limits', async () => {

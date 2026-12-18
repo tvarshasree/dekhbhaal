@@ -191,11 +191,14 @@ export async function authorizeEvent(
         matchedTokenHash: ctx.matchedTokenHash,
       },
     };
-  } catch {
-    return {
-      isAuthorized: false,
-      context: {},
-    };
+  } catch (err) {
+    // A simple-response deny reaches the client as a bare 403 with no error code, which it cannot tell apart
+    // from a real role rejection. Let auth failures through with only `authError`; the API answers 401.
+    // Any other failure throws, so the gateway returns 5xx and the client retries.
+    if (err instanceof ApiError && err.statusCode === 401) {
+      return { isAuthorized: true, context: { authError: err.code } };
+    }
+    throw err;
   }
 }
 
