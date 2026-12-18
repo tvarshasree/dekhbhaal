@@ -313,6 +313,7 @@ describe('P0-4 Setup, Recovery, Auth, Token Refresh, and Pairing', () => {
     const shedA = setupA.body.shedId as string;
     const ownerDeviceA = setupA.body.deviceId as string;
     const tokenA = setupA.body.deviceToken as string;
+    const ownerTokenA = setupA.body.ownerToken as string;
 
     const setupB = await env.callApi({
       method: 'POST',
@@ -322,11 +323,22 @@ describe('P0-4 Setup, Recovery, Auth, Token Refresh, and Pairing', () => {
     const shedB = setupB.body.shedId as string;
     const tokenB = setupB.body.deviceToken as string;
 
+    // SHED_DEVICE token cannot create pairing codes -> 403 FORBIDDEN_ROLE.
+    const devicePairingForbidden = await env.callApi({
+      method: 'POST',
+      path: `/v1/sheds/${shedA}/pairing-code`,
+      headers: { Authorization: `Bearer ${tokenA}` },
+      useGatewayAuthorizer: true,
+      body: { rank: 'PRIMARY' },
+    });
+    expect(devicePairingForbidden.statusCode).toBe(403);
+    expect((devicePairingForbidden.body.error as { code: string }).code).toBe('FORBIDDEN_ROLE');
+
     // Cross-shed pairing code creation -> 403 NOT_A_MEMBER.
     const crossPairing = await env.callApi({
       method: 'POST',
       path: `/v1/sheds/${shedB}/pairing-code`,
-      headers: { Authorization: `Bearer ${tokenA}` },
+      headers: { Authorization: `Bearer ${ownerTokenA}` },
       useGatewayAuthorizer: true,
       body: { rank: 'PRIMARY' },
     });
@@ -339,7 +351,7 @@ describe('P0-4 Setup, Recovery, Auth, Token Refresh, and Pairing', () => {
         env.callApi({
           method: 'POST',
           path: `/v1/sheds/${shedA}/pairing-code`,
-          headers: { Authorization: `Bearer ${tokenA}` },
+          headers: { Authorization: `Bearer ${ownerTokenA}` },
           useGatewayAuthorizer: true,
           body: idx === 1 ? { rank: 'PRIMARY' } : { rank: 'BACKUP', backupOrder: idx },
         }),
@@ -474,7 +486,7 @@ describe('P0-4 Setup, Recovery, Auth, Token Refresh, and Pairing', () => {
     const freshCodeAfterExpiry = await env.callApi({
       method: 'POST',
       path: `/v1/sheds/${shedA}/pairing-code`,
-      headers: { Authorization: `Bearer ${tokenA}` },
+      headers: { Authorization: `Bearer ${ownerTokenA}` },
       useGatewayAuthorizer: true,
       body: { rank: 'BACKUP', backupOrder: 4 },
     });

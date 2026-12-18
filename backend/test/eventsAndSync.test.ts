@@ -19,11 +19,12 @@ describe('P0-4 Event Ingestion, Out-of-Order Placeholders, Partial Batches, and 
     });
     shedId = setup.body.shedId as string;
     ownerToken = setup.body.deviceToken as string;
+    const ownerSessionToken = setup.body.ownerToken as string;
 
     const codeRes = await env.callApi({
       method: 'POST',
       path: `/v1/sheds/${shedId}/pairing-code`,
-      headers: { Authorization: `Bearer ${ownerToken}` },
+      headers: { Authorization: `Bearer ${ownerSessionToken}` },
       useGatewayAuthorizer: true,
       body: { rank: 'PRIMARY' },
     });

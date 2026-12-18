@@ -24,15 +24,21 @@ import com.dekhbhaal.app.data.prefs.AppSettings
 import com.dekhbhaal.app.setup.LanguageScreen
 import com.dekhbhaal.app.setup.RoleScreen
 import com.dekhbhaal.app.setup.SetupViewModel
+import com.dekhbhaal.app.shed.ui.PairingCodeScreen
+import com.dekhbhaal.app.shed.ui.PairingCodeViewModel
 import com.dekhbhaal.app.shed.ui.ShedChecklistScreen
 import com.dekhbhaal.app.shed.ui.ShedHomeScreen
 import com.dekhbhaal.app.shed.ui.ShedHomeViewModel
+import com.dekhbhaal.app.shed.ui.ShedSetupScreen
+import com.dekhbhaal.app.shed.ui.ShedSetupViewModel
 
 object Routes {
     const val LANGUAGE = "language"
     const val ROLE = "role"
     const val HOME = "home"
     const val SHED_CHECKLIST = "shed_checklist"
+    const val SHED_SETUP = "shed_setup"
+    const val PAIRING_CODE = "pairing_code"
 }
 
 /** Start destination for a fresh launch: language first, then role, then the role's home. */
@@ -110,6 +116,8 @@ fun DekhBhaalNavHost(container: AppContainer) {
                             telemetrySource = container.shedIncidentRepository,
                             serviceController = container.serviceController,
                             deviceStateReader = container.deviceStateReader,
+                            connectivitySource = container.connectivityObserver,
+                            workScheduler = container.workScheduler,
                         ),
                     )
                     val uiState by shedViewModel.uiState.collectAsStateWithLifecycle()
@@ -121,11 +129,50 @@ fun DekhBhaalNavHost(container: AppContainer) {
                         onSkipBatteryOptimization = shedViewModel::onSkipBatteryOptimization,
                         onBatteryRequestUnavailable = shedViewModel::onBatteryRequestUnavailable,
                         onOpenChecklist = { navController.navigate(Routes.SHED_CHECKLIST) },
+                        onOpenSetup = { navController.navigate(Routes.SHED_SETUP) },
+                        onOpenPairing = { navController.navigate(Routes.PAIRING_CODE) },
+                        onSyncNow = shedViewModel::onSyncNowClicked,
                         onChangeLanguage = toLanguage,
                         onChangeRole = toRole,
                     )
                 }
             }
+        }
+        composable(Routes.SHED_SETUP) {
+            val setupVm: ShedSetupViewModel = viewModel(
+                factory = ShedSetupViewModel.Factory(
+                    settingsStore = container.settingsStore,
+                    credentialStore = container.credentialStore,
+                    gateway = container.apiGateway,
+                    workScheduler = container.workScheduler,
+                ),
+            )
+            val uiState by setupVm.uiState.collectAsStateWithLifecycle()
+            ShedSetupScreen(
+                uiState = uiState,
+                onFarmNameChanged = setupVm::onFarmNameChanged,
+                onShedNameChanged = setupVm::onShedNameChanged,
+                onOwnerNameChanged = setupVm::onOwnerNameChanged,
+                onDebugUrlChanged = setupVm::onDebugUrlChanged,
+                onSubmit = { setupVm.submit { navController.popBackStack() } },
+                onBack = navController.backOrNull(),
+            )
+        }
+        composable(Routes.PAIRING_CODE) {
+            val pairingVm: PairingCodeViewModel = viewModel(
+                factory = PairingCodeViewModel.Factory(
+                    settingsStore = container.settingsStore,
+                    gateway = container.apiGateway,
+                ),
+            )
+            val uiState by pairingVm.uiState.collectAsStateWithLifecycle()
+            PairingCodeScreen(
+                uiState = uiState,
+                onCreatePrimary = pairingVm::generatePrimary,
+                onCreateBackup1 = { pairingVm.generateBackup(1) },
+                onCreateBackup2 = { pairingVm.generateBackup(2) },
+                onBack = { navController.popBackStack() },
+            )
         }
         composable(Routes.SHED_CHECKLIST) {
             val shedViewModel: ShedHomeViewModel = viewModel(
@@ -134,6 +181,8 @@ fun DekhBhaalNavHost(container: AppContainer) {
                     telemetrySource = container.shedIncidentRepository,
                     serviceController = container.serviceController,
                     deviceStateReader = container.deviceStateReader,
+                    connectivitySource = container.connectivityObserver,
+                    workScheduler = container.workScheduler,
                 ),
             )
             val uiState by shedViewModel.uiState.collectAsStateWithLifecycle()

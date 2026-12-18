@@ -121,6 +121,8 @@
     <string name="error_not_found">Not found. It may have been removed.</string>
     <string name="error_pairing_code_used">This code has already been used. Ask for a new code.</string>
     <string name="error_pairing_code_expired">This code has expired. Ask for a new code.</string>
+    <string name="error_setup_already_completed">Setup was already completed earlier. Start a fresh shed setup.</string>
+    <string name="error_setup_recovery_expired">The 24-hour setup recovery window has expired. Please set up the shed again.</string>
     <string name="error_incident_resolved">This alert was already closed.</string>
     <string name="error_conflict">Someone else changed this at the same time. Please try again.</string>
     <string name="error_cursor_expired">Refreshing all alerts…</string>
@@ -129,4 +131,44 @@
     <string name="error_internal">Server problem. The app will try again automatically.</string>
     <string name="error_dependency_unavailable">Service is not available right now. The app will try again automatically.</string>
     <string name="error_unknown">Something went wrong. Please try again.</string>
+
+    <!-- P0-5 Shed Registration, Sync & Heartbeat -->
+    <string name="shed_setup_title">Connect shed to cloud</string>
+    <string name="shed_setup_intro">Register this shed phone so caretakers can receive power alerts. Existing offline events remain saved.</string>
+    <string name="shed_setup_farm_label">Farm name</string>
+    <string name="shed_setup_shed_label">Shed name</string>
+    <string name="shed_setup_owner_label">Owner name</string>
+    <string name="shed_setup_debug_url_label">Debug HTTPS endpoint (optional)</string>
+    <string name="shed_setup_submit">Register shed</string>
+    <string name="shed_setup_in_progress">Registering shed…</string>
+    <string name="shed_setup_recovering_note">Resuming an interrupted setup safely without creating a duplicate shed.</string>
+    <string name="shed_setup_network_error">No internet connection. Check your connection and try again.</string>
+    <string name="shed_setup_keystore_error">Secure credential storage is temporarily unavailable on this phone.</string>
+
+    <string name="pairing_title">Add a caretaker</string>
+    <string name="pairing_intro">Create a one-time 6-digit code valid for 15 minutes (up to 3 active codes at once).</string>
+    <string name="pairing_btn_primary">Code for Primary caretaker</string>
+    <string name="pairing_btn_backup1">Code for Backup 1</string>
+    <string name="pairing_btn_backup2">Code for Backup 2</string>
+    <string name="pairing_code_label">Pairing code</string>
+    <string name="pairing_expires_at">Valid until %1$s</string>
+    <string name="pairing_rank_primary">Primary caretaker</string>
+    <string name="pairing_rank_backup">Backup %1$d</string>
+    <string name="pairing_owner_reauth_note">Owner pairing session expired or was revoked. Re-authenticate the shed owner session to create new codes; power monitoring continues.</string>
+
+    <string name="shed_offline_banner_title">Offline — saving events locally</string>
+    <string name="shed_offline_banner_message">Power events are saved on this phone and will sync automatically when internet returns.</string>
+    <string name="shed_reauth_title">Re-authentication needed</string>
+    <string name="shed_reauth_message">Cloud access needs renewal or repair. Pending events remain safe on this phone and will sync after re-authentication.</string>
+    <string name="shed_keystore_degraded_message">Device secure key storage became unavailable. Local monitoring events are preserved; please re-register this shed phone.</string>
+    <string name="action_setup_shed">Connect shed</string>
+    <string name="action_reauth_shed">Re-authenticate shed</string>
+    <string name="action_add_caretaker">Add caretaker</string>
+    <string name="action_sync_now">Sync now</string>
+    <string name="status_label_heartbeat">Last heartbeat</string>
+    <string name="status_value_never">Not sent yet</string>
+    <string name="shed_heartbeat_disclaimer">Heartbeats are best-effort (minimum 15-minute Android interval) and do not prove charging monitoring is active.</string>
+    <string name="status_label_rejected_events">Failed diagnostics events</string>
+    <string name="status_value_online">Online</string>
+    <string name="status_value_offline">Offline</string>
 </resources>

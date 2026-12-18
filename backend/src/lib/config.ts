@@ -4,6 +4,7 @@ export interface BackendConfig {
   setupIdempotencyTable: string;
   usersTable: string;
   devicesTable: string;
+  ownerSessionsTable: string;
   pairingCodesTable: string;
   rateLimitsTable: string;
   eventsTable: string;
@@ -24,6 +25,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BackendConfig 
     setupIdempotencyTable: env.SETUP_IDEMPOTENCY_TABLE || `dekhbhaal-${stage}-setup-idempotency`,
     usersTable: env.USERS_TABLE || `dekhbhaal-${stage}-users`,
     devicesTable: env.DEVICES_TABLE || `dekhbhaal-${stage}-devices`,
+    ownerSessionsTable: env.OWNER_SESSIONS_TABLE || `dekhbhaal-${stage}-owner-sessions`,
     pairingCodesTable: env.PAIRING_CODES_TABLE || `dekhbhaal-${stage}-pairing-codes`,
     rateLimitsTable: env.RATE_LIMITS_TABLE || `dekhbhaal-${stage}-rate-limits`,
     eventsTable: env.EVENTS_TABLE || `dekhbhaal-${stage}-events`,

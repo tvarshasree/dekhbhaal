@@ -60,20 +60,26 @@ $setup = Invoke-Api -Method "POST" -Path "/setup/shed" `
     }
 $shedId = $setup.shedId
 $shedToken = $setup.deviceToken
-if (-not $shedId -or -not $shedToken) { throw "setup/shed missing shedId or token" }
+$ownerToken = $setup.ownerToken
+if (-not $shedId -or -not $shedToken -or -not $ownerToken) { throw "setup/shed missing shedId, deviceToken, or ownerToken" }
 Write-Host "1. setup/shed OK (shedId=$shedId)"
 
-# 2. Refresh shed token (verify rotation works without printing tokens)
+# 2. Refresh shed token + owner token independently (never print tokens)
 $refreshed = Invoke-Api -Method "POST" -Path "/devices/refresh" `
     -Headers @{ Authorization = "Bearer $shedToken" } `
     -Body @{ refreshOpId = [Guid]::NewGuid().ToString() }
 $shedToken = $refreshed.deviceToken
-if (-not $shedToken) { throw "devices/refresh missing token" }
-Write-Host "2. devices/refresh OK"
+if (-not $shedToken) { throw "devices/refresh missing deviceToken" }
+$refreshedOwner = Invoke-Api -Method "POST" -Path "/devices/refresh" `
+    -Headers @{ Authorization = "Bearer $ownerToken" } `
+    -Body @{ refreshOpId = [Guid]::NewGuid().ToString() }
+$ownerToken = $refreshedOwner.ownerToken
+if (-not $ownerToken) { throw "devices/refresh missing ownerToken" }
+Write-Host "2. devices/refresh OK (device + owner independent)"
 
-# 3. Create pairing code (never print code)
+# 3. Create pairing code with SHED_OWNER token (never print code)
 $pair = Invoke-Api -Method "POST" -Path "/sheds/$shedId/pairing-code" `
-    -Headers @{ Authorization = "Bearer $shedToken" } `
+    -Headers @{ Authorization = "Bearer $ownerToken" } `
     -Body @{ rank = "PRIMARY" }
 if (-not $pair.code) { throw "pairing-code missing code" }
 Write-Host "3. pairing-code OK"
@@ -114,4 +120,20 @@ if (-not ($list.incidents | Where-Object { $_.incidentId -eq $incId })) { throw 
 $detail = Invoke-Api -Method "GET" -Path "/incidents/$incId" -Headers @{ Authorization = "Bearer $caretakerToken" }
 if ($detail.incident.incidentId -ne $incId) { throw "incident detail mismatch" }
 Write-Host "6. incidents list & detail OK"
+
+# 7. Heartbeat & Shed status
+Invoke-Api -Method "POST" -Path "/sheds/$shedId/heartbeat" `
+    -Headers @{ Authorization = "Bearer $shedToken" } `
+    -Body @{
+        monitoringState = "MONITORING"
+        charging = $true
+        batteryPct = 85
+        pendingEvents = 0
+        notificationsEnabled = $true
+        batteryOptimizationExempt = $false
+        deviceTime = [DateTimeOffset]::UtcNow.ToString("o")
+    } | Out-Null
+$status = Invoke-Api -Method "GET" -Path "/sheds/$shedId/status" -Headers @{ Authorization = "Bearer $caretakerToken" }
+if ($status.heartbeatStatus -ne "FRESH") { throw "expected FRESH heartbeatStatus" }
+Write-Host "7. heartbeat & status OK"
 Write-Host "Smoke check PASSED [$runTag]."

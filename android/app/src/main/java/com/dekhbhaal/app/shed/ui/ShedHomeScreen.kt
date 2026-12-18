@@ -11,6 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import com.dekhbhaal.app.R
 import com.dekhbhaal.app.core.SystemDeviceState
 import com.dekhbhaal.app.data.prefs.MonitoringFailureReason
@@ -42,6 +45,9 @@ fun ShedHomeScreen(
     onSkipBatteryOptimization: () -> Unit,
     onBatteryRequestUnavailable: () -> Unit,
     onOpenChecklist: () -> Unit,
+    onOpenSetup: () -> Unit = {},
+    onOpenPairing: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
     onChangeLanguage: () -> Unit,
     onChangeRole: () -> Unit,
 ) {
@@ -92,6 +98,39 @@ fun ShedHomeScreen(
                     onClick = onStartMonitoring,
                 )
             }
+        }
+
+        if (!uiState.isOnline) {
+            NoteCard(
+                title = stringResource(R.string.shed_offline_banner_title),
+                message = stringResource(R.string.shed_offline_banner_message),
+                icon = DekhBhaalIcons.Wifi,
+            )
+        }
+
+        if (uiState.credentialStorageDegraded || uiState.reauthReason != null) {
+            val message = if (uiState.credentialStorageDegraded) {
+                stringResource(R.string.shed_keystore_degraded_message)
+            } else {
+                stringResource(R.string.shed_reauth_message)
+            }
+            ActionCard(
+                title = stringResource(R.string.shed_reauth_title),
+                message = message,
+                tone = StatusTone.ALERT,
+                icon = DekhBhaalIcons.Attention,
+                primaryLabel = stringResource(R.string.action_reauth_shed),
+                onPrimaryClick = onOpenSetup,
+            )
+        } else if (!uiState.isShedRegistered) {
+            ActionCard(
+                title = stringResource(R.string.shed_setup_title),
+                message = stringResource(R.string.shed_setup_intro),
+                tone = StatusTone.NEUTRAL,
+                icon = DekhBhaalIcons.Sync,
+                primaryLabel = stringResource(R.string.action_setup_shed),
+                onPrimaryClick = onOpenSetup,
+            )
         }
 
         if (!uiState.notificationsEnabled) {
@@ -172,8 +211,44 @@ fun ShedHomeScreen(
         val batteryTone = if (uiState.batteryOptimizationExempt) StatusTone.GOOD else StatusTone.NEUTRAL
         StatusRow(stringResource(R.string.shed_status_label_battery_opt), batteryValue, DekhBhaalIcons.Battery, batteryTone)
 
-        StatusRow(stringResource(R.string.status_label_internet), afterSetup, DekhBhaalIcons.Wifi, StatusTone.NEUTRAL)
-        StatusRow(stringResource(R.string.status_label_last_sync), afterSetup, DekhBhaalIcons.Sync, StatusTone.NEUTRAL)
+        val internetValue = if (uiState.isOnline) {
+            stringResource(R.string.status_value_online)
+        } else {
+            stringResource(R.string.status_value_offline)
+        }
+        val internetTone = if (uiState.isOnline) StatusTone.GOOD else StatusTone.WARNING
+        StatusRow(stringResource(R.string.status_label_internet), internetValue, DekhBhaalIcons.Wifi, internetTone)
+
+        val lastSyncText = when {
+            !uiState.isShedRegistered -> afterSetup
+            uiState.lastSyncedAtMs != null -> formatTime(uiState.lastSyncedAtMs)
+            else -> stringResource(R.string.status_value_never)
+        }
+        StatusRow(stringResource(R.string.status_label_last_sync), lastSyncText, DekhBhaalIcons.Sync, StatusTone.NEUTRAL)
+
+        val lastHbText = when {
+            !uiState.isShedRegistered -> afterSetup
+            uiState.lastHeartbeatSentAtMs != null -> formatTime(uiState.lastHeartbeatSentAtMs)
+            else -> stringResource(R.string.status_value_never)
+        }
+        StatusRow(stringResource(R.string.status_label_heartbeat), lastHbText, DekhBhaalIcons.Clock, StatusTone.NEUTRAL)
+
+        if (uiState.rejectedEventCount > 0) {
+            StatusRow(
+                label = stringResource(R.string.status_label_rejected_events),
+                value = uiState.rejectedEventCount.toString(),
+                icon = DekhBhaalIcons.Attention,
+                tone = StatusTone.WARNING,
+            )
+        }
+
+        if (uiState.isShedRegistered) {
+            NoteCard(
+                title = stringResource(R.string.status_label_heartbeat),
+                message = stringResource(R.string.shed_heartbeat_disclaimer),
+                icon = DekhBhaalIcons.Clock,
+            )
+        }
 
         NoteCard(
             title = stringResource(R.string.home_shed_silent_title),
@@ -182,6 +257,10 @@ fun ShedHomeScreen(
         )
 
         SectionHeader(stringResource(R.string.section_settings))
+        if (uiState.isShedRegistered) {
+            SettingsRow(stringResource(R.string.action_add_caretaker), DekhBhaalIcons.Bell, onOpenPairing)
+            SettingsRow(stringResource(R.string.action_sync_now), DekhBhaalIcons.Sync, onSyncNow)
+        }
         SettingsRow(stringResource(R.string.action_open_checklist), DekhBhaalIcons.Checklist, onOpenChecklist)
         SettingsRow(stringResource(R.string.action_change_language), DekhBhaalIcons.Language, onChangeLanguage)
         SettingsRow(stringResource(R.string.action_change_role), DekhBhaalIcons.Swap, onChangeRole)
@@ -259,3 +338,8 @@ internal fun launchSafely(
         false
     }
 }
+
+private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+private fun formatTime(epochMs: Long): String =
+    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(TIME_FORMATTER)

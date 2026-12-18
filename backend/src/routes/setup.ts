@@ -17,6 +17,7 @@ export const SETUP_RETENTION_SECONDS = 90 * 24 * 60 * 60;
 export const MAX_SETUP_RECOVERY_SUCCESSES = 5;
 export const MAX_SETUP_RECOVERY_FAILURES = 5;
 export const TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+export const OWNER_TOKEN_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface SetupDeps {
   doc: DynamoDBDocumentClient;
@@ -30,6 +31,7 @@ interface SetupIdempotencyItem {
   shedId: string;
   userId: string;
   deviceId: string;
+  ownerCredentialId: string;
   recoverySecretHash?: string;
   recoveryExpiresAtEpoch: number;
   recoverySuccessCount: number;
@@ -70,13 +72,17 @@ export async function handleSetupShed(
   const nowEpoch = Math.floor(nowMs / 1000);
   const nowIso = new Date(nowMs).toISOString();
   const tokenExpiresAt = new Date(nowMs + TOKEN_LIFETIME_MS).toISOString();
+  const ownerTokenExpiresAt = new Date(nowMs + OWNER_TOKEN_LIFETIME_MS).toISOString();
 
   const farmId = newId('f');
   const shedId = newId('s');
   const userId = newId('u');
   const deviceId = newId('d');
+  const ownerCredentialId = newId('o');
   const rawToken = newBearerToken();
   const tokenHash = sha256Hex(rawToken);
+  const rawOwnerToken = newBearerToken();
+  const ownerTokenHash = sha256Hex(rawOwnerToken);
   const setupKey = idempotencyKey ? sha256Hex(idempotencyKey) : undefined;
 
   const transactItems: NonNullable<ConstructorParameters<typeof TransactWriteCommand>[0]['TransactItems']> = [];
@@ -91,6 +97,7 @@ export async function handleSetupShed(
           shedId,
           userId,
           deviceId,
+          ownerCredentialId,
           ...(recoverySecret ? { recoverySecretHash: sha256Hex(recoverySecret) } : {}),
           recoveryExpiresAtEpoch: nowEpoch + RECOVERY_WINDOW_SECONDS,
           recoverySuccessCount: 0,
@@ -156,6 +163,23 @@ export async function handleSetupShed(
         ConditionExpression: 'attribute_not_exists(deviceId)',
       },
     },
+    {
+      Put: {
+        TableName: deps.config.ownerSessionsTable,
+        Item: {
+          ownerCredentialId,
+          ownerUserId: userId,
+          shedId,
+          role: 'SHED_OWNER',
+          currentTokenHash: ownerTokenHash,
+          tokenExpiresAt: ownerTokenExpiresAt,
+          tokenVersion: 1,
+          lastUsedAt: nowIso,
+          createdAt: nowIso,
+        },
+        ConditionExpression: 'attribute_not_exists(ownerCredentialId)',
+      },
+    },
   );
 
   try {
@@ -169,6 +193,9 @@ export async function handleSetupShed(
         deviceId,
         deviceToken: rawToken,
         tokenExpiresAt,
+        ownerCredentialId,
+        ownerToken: rawOwnerToken,
+        ownerTokenExpiresAt,
         alertPolicy: DEFAULT_POLICY,
       },
       requestId,
@@ -225,6 +252,9 @@ export async function handleSetupShed(
   const rotatedToken = newBearerToken();
   const rotatedHash = sha256Hex(rotatedToken);
   const rotatedExpiresAt = new Date(nowMs + TOKEN_LIFETIME_MS).toISOString();
+  const rotatedOwnerToken = newBearerToken();
+  const rotatedOwnerHash = sha256Hex(rotatedOwnerToken);
+  const rotatedOwnerExpiresAt = new Date(nowMs + OWNER_TOKEN_LIFETIME_MS).toISOString();
 
   await runTransactionWithRetry(
     () =>
@@ -264,6 +294,21 @@ export async function handleSetupShed(
                 },
               },
             },
+            {
+              Update: {
+                TableName: deps.config.ownerSessionsTable,
+                Key: { ownerCredentialId: existing.ownerCredentialId },
+                UpdateExpression:
+                  'SET currentTokenHash = :newHash, tokenExpiresAt = :newExp, tokenVersion = tokenVersion + :one, lastUsedAt = :nowIso REMOVE previousTokenHash, previousTokenValidUntil',
+                ConditionExpression: 'attribute_not_exists(revokedAt)',
+                ExpressionAttributeValues: {
+                  ':newHash': rotatedOwnerHash,
+                  ':newExp': rotatedOwnerExpiresAt,
+                  ':one': 1,
+                  ':nowIso': nowIso,
+                },
+              },
+            },
           ],
         }),
       ),
@@ -274,7 +319,7 @@ export async function handleSetupShed(
     if (err instanceof ApiError) throw err;
     const reasons = cancellationReasonsOf(err);
     if (reasons) {
-      throw new ApiError(409, 'CONFLICT', 'Setup recovery conflicted with a concurrent update.', true);
+      throw new ApiError(409, 'CONFLICT', 'Setup recovery conflicted with a concurrent or revoked update.', true);
     }
     throw err;
   });
@@ -288,6 +333,9 @@ export async function handleSetupShed(
       deviceId: existing.deviceId,
       deviceToken: rotatedToken,
       tokenExpiresAt: rotatedExpiresAt,
+      ownerCredentialId: existing.ownerCredentialId,
+      ownerToken: rotatedOwnerToken,
+      ownerTokenExpiresAt: rotatedOwnerExpiresAt,
       alertPolicy: DEFAULT_POLICY,
     },
     requestId,

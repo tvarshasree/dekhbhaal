@@ -59,6 +59,10 @@ enum class BootRecoveryOutcome {
     }
 }
 
+/**
+ * Non-secret farm, shed, role, monitoring, and sync metadata stored in Preferences DataStore.
+ * Sensitive bearer tokens and setup recovery secrets never live here; see [com.dekhbhaal.app.core.SecureCredentialStore].
+ */
 data class AppSettings(
     val language: AppLanguage?,
     val role: PhoneRole?,
@@ -72,7 +76,24 @@ data class AppSettings(
     val lastBootAtMs: Long? = null,
     /** UI prompt dismissal only; never indicates actual OS battery-optimization exemption. */
     val batteryPromptSkipped: Boolean = false,
-)
+    val farmId: String? = null,
+    val farmName: String? = null,
+    val shedId: String? = null,
+    val shedName: String? = null,
+    val ownerName: String? = null,
+    val ownerUserId: String? = null,
+    val deviceId: String? = null,
+    val ownerCredentialId: String? = null,
+    val lastSyncedAtMs: Long? = null,
+    val lastHeartbeatSentAtMs: Long? = null,
+    val syncCursor: String? = null,
+    val reauthReason: String? = null,
+    val credentialStorageDegraded: Boolean = false,
+    val debugApiBaseUrl: String? = null,
+) {
+    val isShedRegistered: Boolean
+        get() = !shedId.isNullOrBlank() && !deviceId.isNullOrBlank()
+}
 
 /** Persistent local settings and monitoring/boot records backed by DataStore. */
 class SettingsStore(private val dataStore: DataStore<Preferences>) {
@@ -93,6 +114,20 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
                 lastBootAction = prefs[KEY_LAST_BOOT_ACTION],
                 lastBootAtMs = prefs[KEY_LAST_BOOT_AT],
                 batteryPromptSkipped = prefs[KEY_BATTERY_PROMPT_SKIPPED] ?: false,
+                farmId = prefs[KEY_FARM_ID],
+                farmName = prefs[KEY_FARM_NAME],
+                shedId = prefs[KEY_SHED_ID],
+                shedName = prefs[KEY_SHED_NAME],
+                ownerName = prefs[KEY_OWNER_NAME],
+                ownerUserId = prefs[KEY_OWNER_USER_ID],
+                deviceId = prefs[KEY_DEVICE_ID],
+                ownerCredentialId = prefs[KEY_OWNER_CREDENTIAL_ID],
+                lastSyncedAtMs = prefs[KEY_LAST_SYNCED_AT],
+                lastHeartbeatSentAtMs = prefs[KEY_LAST_HEARTBEAT_AT],
+                syncCursor = prefs[KEY_SYNC_CURSOR],
+                reauthReason = prefs[KEY_REAUTH_REASON],
+                credentialStorageDegraded = prefs[KEY_CREDENTIAL_STORAGE_DEGRADED] ?: false,
+                debugApiBaseUrl = prefs[KEY_DEBUG_API_BASE_URL],
             )
         }
 
@@ -149,6 +184,57 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[KEY_BATTERY_PROMPT_SKIPPED] = skipped }
     }
 
+    suspend fun saveShedRegistration(
+        farmId: String,
+        farmName: String,
+        shedId: String,
+        shedName: String,
+        ownerName: String,
+        ownerUserId: String,
+        deviceId: String,
+        ownerCredentialId: String,
+    ) {
+        dataStore.edit { prefs ->
+            prefs[KEY_FARM_ID] = farmId
+            prefs[KEY_FARM_NAME] = farmName
+            prefs[KEY_SHED_ID] = shedId
+            prefs[KEY_SHED_NAME] = shedName
+            prefs[KEY_OWNER_NAME] = ownerName
+            prefs[KEY_OWNER_USER_ID] = ownerUserId
+            prefs[KEY_DEVICE_ID] = deviceId
+            prefs[KEY_OWNER_CREDENTIAL_ID] = ownerCredentialId
+            prefs.remove(KEY_REAUTH_REASON)
+            prefs[KEY_CREDENTIAL_STORAGE_DEGRADED] = false
+        }
+    }
+
+    suspend fun recordLastSyncedAt(atMs: Long) {
+        dataStore.edit { it[KEY_LAST_SYNCED_AT] = atMs }
+    }
+
+    suspend fun recordLastHeartbeatAt(atMs: Long) {
+        dataStore.edit { it[KEY_LAST_HEARTBEAT_AT] = atMs }
+    }
+
+    suspend fun saveSyncCursor(cursor: String?) {
+        dataStore.edit { prefs ->
+            if (cursor != null) prefs[KEY_SYNC_CURSOR] = cursor else prefs.remove(KEY_SYNC_CURSOR)
+        }
+    }
+
+    suspend fun setAuthErrorState(reauthReason: String?, storageDegraded: Boolean = false) {
+        dataStore.edit { prefs ->
+            if (reauthReason != null) prefs[KEY_REAUTH_REASON] = reauthReason else prefs.remove(KEY_REAUTH_REASON)
+            prefs[KEY_CREDENTIAL_STORAGE_DEGRADED] = storageDegraded
+        }
+    }
+
+    suspend fun setDebugApiBaseUrl(url: String?) {
+        dataStore.edit { prefs ->
+            if (url.isNullOrBlank()) prefs.remove(KEY_DEBUG_API_BASE_URL) else prefs[KEY_DEBUG_API_BASE_URL] = url.trim()
+        }
+    }
+
     private companion object {
         val KEY_LANGUAGE = stringPreferencesKey("language")
         val KEY_ROLE = stringPreferencesKey("role")
@@ -160,5 +246,19 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val KEY_LAST_BOOT_ACTION = stringPreferencesKey("last_boot_action")
         val KEY_LAST_BOOT_AT = longPreferencesKey("last_boot_at_ms")
         val KEY_BATTERY_PROMPT_SKIPPED = booleanPreferencesKey("battery_prompt_skipped")
+        val KEY_FARM_ID = stringPreferencesKey("farm_id")
+        val KEY_FARM_NAME = stringPreferencesKey("farm_name")
+        val KEY_SHED_ID = stringPreferencesKey("shed_id")
+        val KEY_SHED_NAME = stringPreferencesKey("shed_name")
+        val KEY_OWNER_NAME = stringPreferencesKey("owner_name")
+        val KEY_OWNER_USER_ID = stringPreferencesKey("owner_user_id")
+        val KEY_DEVICE_ID = stringPreferencesKey("device_id")
+        val KEY_OWNER_CREDENTIAL_ID = stringPreferencesKey("owner_credential_id")
+        val KEY_LAST_SYNCED_AT = longPreferencesKey("last_synced_at_ms")
+        val KEY_LAST_HEARTBEAT_AT = longPreferencesKey("last_heartbeat_at_ms")
+        val KEY_SYNC_CURSOR = stringPreferencesKey("sync_cursor")
+        val KEY_REAUTH_REASON = stringPreferencesKey("reauth_reason")
+        val KEY_CREDENTIAL_STORAGE_DEGRADED = booleanPreferencesKey("credential_storage_degraded")
+        val KEY_DEBUG_API_BASE_URL = stringPreferencesKey("debug_api_base_url")
     }
 }

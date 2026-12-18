@@ -46,6 +46,8 @@ data class EventEntity(
 ) {
     companion object {
         const val SYNC_PENDING = "PENDING"
+        const val SYNC_SYNCED = "SYNCED"
+        const val SYNC_REJECTED = "REJECTED"
     }
 }
 

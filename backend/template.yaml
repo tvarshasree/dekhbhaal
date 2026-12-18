@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: DekhBhaal Backend Core (P0-4) — API Gateway HTTP API, Authorizer, DynamoDB, Streams & DLQ
+Description: DekhBhaal Backend Core (P0-4 / P0-5) — API Gateway HTTP API, Authorizer, DynamoDB, Streams & DLQ
 
 Parameters:
   Stage:
@@ -27,6 +27,7 @@ Globals:
         SETUP_IDEMPOTENCY_TABLE: !Ref SetupIdempotencyTable
         USERS_TABLE: !Ref UsersTable
         DEVICES_TABLE: !Ref DevicesTable
+        OWNER_SESSIONS_TABLE: !Ref OwnerSessionsTable
         PAIRING_CODES_TABLE: !Ref PairingCodesTable
         RATE_LIMITS_TABLE: !Ref RateLimitsTable
         EVENTS_TABLE: !Ref EventsTable
@@ -36,7 +37,7 @@ Globals:
         SHED_CHANGES_TABLE: !Ref ShedChangesTable
 
 Resources:
-  # ==================== DynamoDB Tables (11 tables, on-demand) ====================
+  # ==================== DynamoDB Tables (12 tables, on-demand) ====================
 
   ShedsTable:
     Type: AWS::DynamoDB::Table
@@ -100,6 +101,35 @@ Resources:
           AttributeType: S
       KeySchema:
         - AttributeName: deviceId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: currentTokenHash-index
+          KeySchema:
+            - AttributeName: currentTokenHash
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: previousTokenHash-index
+          KeySchema:
+            - AttributeName: previousTokenHash
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  OwnerSessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-owner-sessions
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ownerCredentialId
+          AttributeType: S
+        - AttributeName: currentTokenHash
+          AttributeType: S
+        - AttributeName: previousTokenHash
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ownerCredentialId
           KeyType: HASH
       GlobalSecondaryIndexes:
         - IndexName: currentTokenHash-index
@@ -353,6 +383,9 @@ Resources:
                   - !GetAtt DevicesTable.Arn
                   - !Sub ${DevicesTable.Arn}/index/currentTokenHash-index
                   - !Sub ${DevicesTable.Arn}/index/previousTokenHash-index
+                  - !GetAtt OwnerSessionsTable.Arn
+                  - !Sub ${OwnerSessionsTable.Arn}/index/currentTokenHash-index
+                  - !Sub ${OwnerSessionsTable.Arn}/index/previousTokenHash-index
               - Effect: Allow
                 Action: [dynamodb:GetItem]
                 Resource: !GetAtt UsersTable.Arn
@@ -392,6 +425,10 @@ Resources:
                   - !GetAtt DevicesTable.Arn
                   - !Sub ${DevicesTable.Arn}/index/currentTokenHash-index
                   - !Sub ${DevicesTable.Arn}/index/previousTokenHash-index
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource:
+                  - !GetAtt OwnerSessionsTable.Arn
               - Effect: Allow
                 Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query]
                 Resource:
@@ -548,6 +585,18 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /sheds/{shedId}/events/batch
             Method: POST
+        Heartbeat:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /sheds/{shedId}/heartbeat
+            Method: POST
+        ShedStatus:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /sheds/{shedId}/status
+            Method: GET
         ListIncidents:
           Type: HttpApi
           Properties:

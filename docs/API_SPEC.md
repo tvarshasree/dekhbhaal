@@ -59,25 +59,25 @@ An acknowledgement on an already-acknowledged incident is **not an error**: it r
 
 ## 3. Endpoints
 
-Roles: **SO** = `SHED_OWNER` (owner user privilege), **SD** = `SHED_DEVICE` (registered active shed monitoring device; the device created by `setup/shed` holds both `SO` and `SD`, enforced separately), **CT** = caretaker device of the same shed (**P** primary / **B** backup), **any** = any authenticated member of the shed, **none** = unauthenticated.
+Roles: **SO** = `SHED_OWNER` (owner pairing/admin session authenticated via `OwnerSessions` `ownerToken`), **SD** = `SHED_DEVICE` (physical shed monitoring device authenticated via `Devices` `deviceToken`), **CT** = caretaker device (**P** primary / **B** backup), **any** = any authenticated member of the shed (`SO`, `SD`, or `CT`), **none** = unauthenticated. **SO** and **SD** are strictly separate credentials: `deviceToken` never holds owner privileges and `ownerToken` never holds shed-device upload privileges.
 
 | # | Method & path | Roles | Purpose |
 |---|---|---|---|
-| 1 | `POST /setup/shed` | none | Idempotent setup (`Idempotency-Key` + `recoverySecret`); creates farm, shed, owner user (`SO`) and shed device (`SD`); returns `deviceToken` |
+| 1 | `POST /setup/shed` | none | Idempotent setup (`Idempotency-Key` + `recoverySecret`); creates farm, shed, owner user (`SO`), owner session (`OwnerSessions`), and active shed device (`SD`); returns both `deviceToken` and `ownerToken` |
 | 2 | `POST /sheds/{shedId}/pairing-code` | SO | Create a single-use code for rank PRIMARY/BACKUP(+order) |
 | 3 | `POST /caretakers/join` | none (rate-limited) | Redeem a code; create user + device; returns `deviceToken` |
 | 4 | `GET /users/me` · `PATCH /users/me` | any | Profile (name) |
 | 5 | `GET /users/me/preferences` · `PATCH /users/me/preferences` | any | Language and general preferences |
 | 6 | `POST /devices/register-token` | CT | Register/replace the FCM token |
-| 7 | `POST /devices/refresh` | any | Concurrency-safe, idempotent token rotation (`refreshOpId`, §4.3) |
+| 7 | `POST /devices/refresh` | any | Concurrency-safe, idempotent token rotation (`refreshOpId`, §4.3) for either device/caretaker (`Devices`) or owner session (`OwnerSessions`) independently |
 | 8 | `DELETE /devices/{deviceId}` | self, or SO for caretakers of the shed | Revoke a device |
 | 9 | `PATCH /caretakers/{caretakerId}/preferences` | that CT | Notification preferences (sound/vibration; SMS/email rejected as `VALIDATION_FAILED` "not available") |
 | 10 | `GET /sheds/{shedId}/caretakers` | any | List caretakers with rank, order, `notificationsEnabled` |
 | 11 | `PATCH /sheds/{shedId}/caretakers/{caretakerId}` | SO | Change rank / backup order (affects future incidents only) |
 | 12 | `GET /sheds/{shedId}/alert-policy` · `PATCH …` | any (read) · SO (write) | `ackTimeoutMin`, `repeatIntervalMin`, `maxAttempts`, `stopEscalationOnChargingResumed` |
 | 13 | `POST /sheds/{shedId}/events/batch` | SD | Upload pending events (permanent `eventId` idempotency) |
-| 14 | `POST /sheds/{shedId}/heartbeat` | SD | Liveness + monitoring state |
-| 15 | `GET /sheds/{shedId}/status` | any | `lastHeartbeatAt`, `monitoringState`, open incident summary |
+| 14 | `POST /sheds/{shedId}/heartbeat` | SD | Liveness + reported monitoring state (`MONITORING` / `STOPPED` / `UNAVAILABLE` / `NOT_STARTED`) |
+| 15 | `GET /sheds/{shedId}/status` | any | `lastHeartbeatAt`, `heartbeatStatus` (`FRESH` / `STALE` / `NEVER`), reported `monitoringState`, open incident summary |
 | 16 | `GET /sheds/{shedId}/sync` | any | Change-log sync (§5.1) |
 | 17 | `GET /sheds/{shedId}/incidents` | any | History, paged (§5.3) |
 | 18 | `GET /incidents/{incidentId}` | any | Detail + actions + attempts summary |
@@ -98,8 +98,10 @@ Idempotency-Key: <client-uuid>
 { "farmName": "Sharma Farm", "shedName": "Shed 1", "ownerName": "Ramesh",
   "language": "hi", "appVersion": "0.1.0", "recoverySecret": "<32-byte-secret>" }
 → 201 (or 200 on valid recovery) {
-  "farmId": "f-…", "shedId": "s-…", "userId": "u-…", "deviceId": "d-…",
-  "deviceToken": "…(shown once)…", "tokenExpiresAt": "…", "alertPolicy": { … }
+  "farmId": "f-…", "shedId": "s-…", "userId": "u-…",
+  "deviceId": "d-…", "deviceToken": "…(shown once)…", "tokenExpiresAt": "…(+30 d)",
+  "ownerCredentialId": "o-…", "ownerToken": "…(shown once)…", "ownerTokenExpiresAt": "…(+7 d)",
+  "alertPolicy": { … }
 }
 ```
 
@@ -141,7 +143,7 @@ POST /v1/incidents/i-91ab/actions
 ```
 `type`: `ACKNOWLEDGE`, `GOING`, `POWER_BACK_REPORTED`, `NEED_HELP` (resolve uses route 22). Retrying the same `clientActionId` returns the same body.
 
-**14. Heartbeat**
+**14. Heartbeat & 15. Status**
 ```json
 POST /v1/sheds/s-1/heartbeat
 { "monitoringState": "MONITORING", "charging": true, "batteryPct": 100,
@@ -149,6 +151,20 @@ POST /v1/sheds/s-1/heartbeat
   "deviceTime": "…" }
 → 204
 ```
+Accepted `monitoringState`: `"MONITORING"` | `"STOPPED"` | `"UNAVAILABLE"` | `"NOT_STARTED"`. Inactive shed devices (`deviceId != Sheds.activeShedDeviceId`) are rejected (`403 FORBIDDEN_ROLE`).
+
+```json
+GET /v1/sheds/s-1/status
+→ 200 {
+  "shedId": "s-1", "shedName": "Shed 1",
+  "monitoringState": "MONITORING",
+  "lastHeartbeatAt": "2026-12-18T10:30:00Z",
+  "heartbeatStatus": "FRESH",
+  "staleAfterMinutes": 45,
+  "openIncident": { "incidentId": "i-…", "state": "ALERT_PENDING", "openedAt": "…" }
+}
+```
+`heartbeatStatus` (`"FRESH"` | `"STALE"` | `"NEVER"`) is calculated server-side from `lastHeartbeatAt` (> 45 min → `"STALE"`) and **never overwrites** `monitoringState`. A `"FRESH"` heartbeat reflects recent network/WorkManager execution only, never proof that foreground charging detection is healthy.
 
 **23. Test alert**
 ```json
@@ -169,27 +185,30 @@ The result is visible via `GET /incidents/{testId}/attempts`, and the app shows 
 | 429 | Wait at least `Retry-After`, then continue the backoff |
 | 409 `CONFLICT` / 503 `DEPENDENCY_UNAVAILABLE` | Retry uncommitted `PENDING` events with backoff (committed events return `duplicate`) |
 | 401 `TOKEN_ROTATED` within grace | Use the newest stored token and retry once |
-| 401 `TOKEN_EXPIRED` / `TOKEN_REVOKED` / `UNAUTHENTICATED` | Stop syncing; keep local data; re-join screen |
+| 401 `TOKEN_EXPIRED` / `TOKEN_REVOKED` / `UNAUTHENTICATED` | Pause workers; preserve all local `PENDING` Room events/incidents intact; re-join/re-auth screen |
 | 400, 403, 404, 410 (except `CURSOR_EXPIRED`), 413 | Don't retry the item: mark it `REJECTED` with the code; retain for diagnostics |
-| 410 `CURSOR_EXPIRED` | Full resync |
-| Batch upload | `accepted`/`duplicate` → remove from pending outbox (`SYNCED`); `rejected` → mark `REJECTED` (no infinite retry); `409`/`503`/timeout → retry uncommitted events with same `eventId`s |
+| 410 `CURSOR_EXPIRED` | Never mark pending outbox events `REJECTED` or discard them: trigger full `/sync` (without cursor) and preserve all `PENDING` outbox rows |
+| Batch upload | `accepted`/`duplicate` → mark `SYNCED`; `rejected` → mark `REJECTED` (no infinite retry); `409`/`503`/timeout → retry uncommitted events with same `eventId`s |
 
 Ordering: the shed uploads the oldest events first (`occurredAt` defines event chronology; server `receivedAt` is stored for audit). Out-of-order `CHARGING_RESUMED` before `POSSIBLE_POWER_INTERRUPTION` creates an `AWAITING_INTERRUPTION` placeholder incident (never auto-resolved or escalated), which reconciles when the interruption arrives without reverting any acknowledgement or resolution.
 
 ### 4.2 Setup idempotency and lost-response recovery
-- Before sending `POST /v1/setup/shed`, the Android client persists `(Idempotency-Key, recoverySecret)` locally in `SettingsStore` and **wipes `recoverySecret` immediately** after `deviceToken` is saved. If the app crashes after receiving the token but before saving it, relaunching retries with the stored `(Idempotency-Key, recoverySecret)`.
-- Server stores `SetupIdempotency` (`setupKey = sha256(Idempotency-Key)`, `recoverySecretHash = sha256(recoverySecret)`, `recoveryExpiresAtEpoch = +24 h`, retained 90 days so late replays never create duplicate sheds, **zero plaintext tokens**).
+- Before sending `POST /v1/setup/shed`, the Android client persists `(Idempotency-Key, recoverySecret)` in Keystore-backed secure storage (`SecureCredentialStore`) and **erases `recoverySecret` only after** both `deviceToken` and `ownerToken` plus farm/shed metadata are durably persisted. If the app crashes after receiving the tokens but before saving them, relaunching retries with the stored `(Idempotency-Key, recoverySecret)`.
+- Server stores `SetupIdempotency` (`setupKey = sha256(Idempotency-Key)`, `recoverySecretHash = sha256(recoverySecret)`, `ownerCredentialId`, `recoveryExpiresAtEpoch = +24 h`, retained 90 days so late replays never create duplicate sheds, **zero plaintext tokens**).
 - Replays with `Idempotency-Key` alone (missing or mismatched `recoverySecret`) return `409 SETUP_ALREADY_COMPLETED` (locked after 5 failed secret checks via `failedRecoveryAttempts`).
-- Valid recovery within 24 h (constant-time `recoverySecretHash` match, `recoverySuccessCount < 5`) atomically rotates `Devices.currentTokenHash` to a new `deviceToken` and returns `200`; past 24 h returns `410 SETUP_RECOVERY_EXPIRED`.
+- Valid recovery within 24 h (constant-time `recoverySecretHash` match, `recoverySuccessCount < 5`) atomically in **one `TransactWriteItems`** increments `recoverySuccessCount` and rotates **both** `Devices.currentTokenHash` and `OwnerSessions.currentTokenHash` only when **neither** is revoked; if either is revoked, the transaction rolls back with no partial rotation (`409 CONFLICT` / `401 TOKEN_REVOKED`). Past 24 h returns `410 SETUP_RECOVERY_EXPIRED`.
 - `caretakers/join` and `pairing-code` remain non-idempotent on lost responses (retry only on pre-send connection failure).
 
-### 4.3 Token refresh and rotation
-`POST /devices/refresh` `{ "refreshOpId": "<client-uuid>" }` → `200 { "deviceToken": "…new…", "tokenExpiresAt": "…" }`.
-- Conditional `UpdateItem` on `Devices(deviceId)` checks `attribute_not_exists(revokedAt) AND tokenExpiresAt > :now AND tokenVersion = :v`.
+### 4.3 Token refresh and rotation (device & owner sessions independent)
+`POST /devices/refresh` `{ "refreshOpId": "<client-uuid>" }`:
+- Authenticated caller type determines the sole record updated:
+  - **Device/caretaker caller (`Devices`, 30 d lifetime):** returns `200 { "deviceToken": "…new…", "tokenExpiresAt": "…" }`.
+  - **Owner session caller (`OwnerSessions`, 7 d lifetime):** returns `200 { "ownerToken": "…new…", "ownerTokenExpiresAt": "…" }`. Owner refresh updates **only** the `OwnerSessions` record (`currentTokenHash`, `previousTokenHash`, `previousTokenValidUntil`, `tokenVersion`, `lastRefreshOpId`, `tokenExpiresAt`) and **never** touches `Devices` hashes, `tokenVersion`, or grace deadlines (and vice versa).
+- Uses conditional `UpdateItem` checking `attribute_not_exists(revokedAt) AND tokenExpiresAt > :now AND tokenVersion = :v`.
 - **Called with `currentTokenHash`:** moves `currentTokenHash → previousTokenHash`, sets `previousTokenValidUntil = now + 5 min`, stores `lastRefreshOpId = refreshOpId`, writes new `currentTokenHash`, increments `tokenVersion`.
-- **Simultaneous refresh calls:** serialized on `tokenVersion`; a concurrent call with a different `refreshOpId` using the now-old `previousTokenHash` is rejected (`409 CONFLICT` / `401 TOKEN_ROTATED`) so it can never invalidate the token already returned to the winning caller.
-- **Retry of a lost refresh response:** retrying the **same `refreshOpId`** with `previousTokenHash` within the 5-minute grace window atomically rotates `currentTokenHash` to a fresh token **without extending the original `previousTokenValidUntil` deadline**.
-- **Revocation:** overrides both `currentTokenHash` and `previousTokenHash` immediately in `Devices` (subject to the 60 s authorizer cache). Client stores the new token before discarding the old.
+- **Simultaneous refresh calls:** serialized on `tokenVersion`; a concurrent call with a different `refreshOpId` using `previousTokenHash` is rejected (`409 CONFLICT` / `401 TOKEN_ROTATED`) so a returned token is never invalidated.
+- **Retry of a lost refresh response:** retrying the **same `refreshOpId`** with `previousTokenHash` within the 5-minute grace window rotates `currentTokenHash` to a fresh token **without extending the original `previousTokenValidUntil` deadline**.
+- **Revocation:** overrides both `currentTokenHash` and `previousTokenHash` immediately in that credential's table (subject to the 60 s authorizer cache). Client persists the new token durably before discarding the old / clearing `pendingRefreshOpId`.
 
 ### 4.4 Server-side
 - DynamoDB transaction conflicts (`TransactionCanceled` on `syncSeq`): up to 5 retries with jitter, then `409 CONFLICT`.
@@ -239,6 +258,6 @@ Ordering: the shed uploads the oldest events first (`occurredAt` defines event c
 | register-token, caretaker preferences | 403 | 403 | ✅ (self) | ✅ (self) | 403 | 401 |
 | devices DELETE | ✅ (self + caretakers) | ✅ (self) | ✅ (self) | ✅ (self) | 403 | 401 |
 
-*(Note: `POST /setup/shed` creates a shed device registered as both `SHED_OWNER` and active `SHED_DEVICE`; non-owner `SHED_DEVICE`s cannot manage pairing/policy, and non-device `SHED_OWNER`s cannot upload shed events.)*
+*(Note: `POST /setup/shed` issues two independent credentials: an owner session (`SO`, `OwnerSessions`) and an active shed device (`SD`, `Devices`). `SO` cannot upload shed events/heartbeats and `SD` cannot manage pairing/policy/caretakers.)*
 
 Each cell is covered by an automated test (IMPLEMENTATION_PLAN, P1-6).

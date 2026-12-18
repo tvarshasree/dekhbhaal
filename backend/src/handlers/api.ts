@@ -1,7 +1,7 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { newId } from '../lib/crypto';
-import type { AuthContext, DeviceRole, UserRole } from '../lib/authz';
+import type { AuthContext, DeviceRole, TokenScope, UserRole } from '../lib/authz';
 import { loadConfig, type BackendConfig } from '../lib/config';
 import { createDynamoClients } from '../lib/dynamo';
 import { ApiError, errorResponse } from '../lib/errors';
@@ -10,6 +10,7 @@ import { JoinRateLimiter } from '../lib/rateLimit';
 import { headerOf } from '../lib/validation';
 import { handleRefreshDevice } from '../routes/devices';
 import { handleEventsBatch } from '../routes/events';
+import { handleGetShedStatus, handlePostHeartbeat } from '../routes/heartbeat';
 import { handleGetIncident, handleListIncidents, handleSyncChanges } from '../routes/incidents';
 import { handleCaretakerJoin, handleCreatePairingCode } from '../routes/pairing';
 import { handleSetupShed } from '../routes/setup';
@@ -34,12 +35,14 @@ function authFromEventOrToken(event: APIGatewayProxyEventV2, deps: ApiDeps): Pro
     }
   )?.authorizer?.lambda;
 
-  if (lambdaCtx && lambdaCtx.deviceId && lambdaCtx.userId && lambdaCtx.shedId) {
+  if (lambdaCtx && lambdaCtx.deviceId && lambdaCtx.userId && lambdaCtx.shedId && lambdaCtx.tokenScope) {
     return Promise.resolve({
       deviceId: lambdaCtx.deviceId,
+      ...(lambdaCtx.ownerCredentialId ? { ownerCredentialId: lambdaCtx.ownerCredentialId } : {}),
       userId: lambdaCtx.userId,
       userRole: lambdaCtx.userRole as UserRole,
       deviceRole: lambdaCtx.deviceRole as DeviceRole,
+      tokenScope: lambdaCtx.tokenScope as TokenScope,
       shedId: lambdaCtx.shedId,
       tokenMatchType: (lambdaCtx.tokenMatchType as 'CURRENT' | 'PREVIOUS') || 'CURRENT',
       matchedTokenHash: lambdaCtx.matchedTokenHash || '',
@@ -94,6 +97,16 @@ export async function routeApiEvent(
     const eventsMatch = path.match(/^\/sheds\/([^/]+)\/events\/batch$/);
     if (method === 'POST' && eventsMatch) {
       return await handleEventsBatch(event, decodeURIComponent(eventsMatch[1]), auth, requestId, deps);
+    }
+
+    const heartbeatMatch = path.match(/^\/sheds\/([^/]+)\/heartbeat$/);
+    if (method === 'POST' && heartbeatMatch) {
+      return await handlePostHeartbeat(event, decodeURIComponent(heartbeatMatch[1]), auth, requestId, deps);
+    }
+
+    const statusMatch = path.match(/^\/sheds\/([^/]+)\/status$/);
+    if (method === 'GET' && statusMatch) {
+      return await handleGetShedStatus(decodeURIComponent(statusMatch[1]), auth, requestId, deps);
     }
 
     const listIncidentsMatch = path.match(/^\/sheds\/([^/]+)\/incidents$/);

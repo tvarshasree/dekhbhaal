@@ -1,13 +1,13 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { GetCommand, UpdateCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import type { DeviceRecord } from '../handlers/authorizer';
+import type { CredentialRecord } from '../handlers/authorizer';
 import type { AuthContext } from '../lib/authz';
 import type { BackendConfig } from '../lib/config';
 import { newBearerToken, sha256Hex } from '../lib/crypto';
 import { ApiError, jsonResponse } from '../lib/errors';
 import { parseJsonBody, requireNonEmptyString } from '../lib/validation';
-import { TOKEN_LIFETIME_MS } from './setup';
+import { OWNER_TOKEN_LIFETIME_MS, TOKEN_LIFETIME_MS } from './setup';
 
 export const REFRESH_GRACE_SECONDS = 5 * 60;
 
@@ -17,9 +17,39 @@ export interface DevicesDeps {
   nowMs?: () => number;
 }
 
+interface RefreshTargetSpec {
+  tableName: string;
+  key: Record<string, string>;
+  lifetimeMs: number;
+  lastActivityAttr: 'lastSeenAt' | 'lastUsedAt';
+  buildBody: (token: string, expiresAt: string) => Record<string, string>;
+}
+
+function targetForAuth(auth: AuthContext, config: BackendConfig): RefreshTargetSpec {
+  if (auth.tokenScope === 'SHED_OWNER') {
+    const credId = auth.ownerCredentialId ?? auth.deviceId;
+    return {
+      tableName: config.ownerSessionsTable,
+      key: { ownerCredentialId: credId },
+      lifetimeMs: OWNER_TOKEN_LIFETIME_MS,
+      lastActivityAttr: 'lastUsedAt',
+      buildBody: (token, expiresAt) => ({ ownerToken: token, ownerTokenExpiresAt: expiresAt }),
+    };
+  }
+  return {
+    tableName: config.devicesTable,
+    key: { deviceId: auth.deviceId },
+    lifetimeMs: TOKEN_LIFETIME_MS,
+    lastActivityAttr: 'lastSeenAt',
+    buildBody: (token, expiresAt) => ({ deviceToken: token, tokenExpiresAt: expiresAt }),
+  };
+}
+
 /**
  * Concurrency-safe, idempotent token rotation.
+ * Handles `Devices` (SHED_DEVICE / CARETAKER) and `OwnerSessions` (SHED_OWNER) completely independently.
  * - Requires `refreshOpId`.
+ * - Owner refresh mutates only `OwnerSessions`, never touching `Devices` hashes, versions, or grace deadlines.
  * - Simultaneous requests with different `refreshOpId`s cannot overwrite an already-returned token.
  * - Retrying the same `refreshOpId` with `previousTokenHash` within grace rotates `currentTokenHash`
  *   without extending the original `previousTokenValidUntil` deadline.
@@ -36,33 +66,34 @@ export async function handleRefreshDevice(
   const nowMs = (deps.nowMs ?? Date.now)();
   const nowEpoch = Math.floor(nowMs / 1000);
   const nowIso = new Date(nowMs).toISOString();
+  const target = targetForAuth(auth, deps.config);
 
   const res = await deps.doc.send(
     new GetCommand({
-      TableName: deps.config.devicesTable,
-      Key: { deviceId: auth.deviceId },
+      TableName: target.tableName,
+      Key: target.key,
     }),
   );
-  const device = res.Item as DeviceRecord | undefined;
-  if (!device) {
-    throw new ApiError(401, 'UNAUTHENTICATED', 'Device not found.');
+  const record = res.Item as CredentialRecord | undefined;
+  if (!record) {
+    throw new ApiError(401, 'UNAUTHENTICATED', 'Credential not found.');
   }
-  if (device.revokedAt) {
-    throw new ApiError(401, 'TOKEN_REVOKED', 'Device has been revoked.');
+  if (record.revokedAt) {
+    throw new ApiError(401, 'TOKEN_REVOKED', 'Credential has been revoked.');
   }
-  if (Date.parse(device.tokenExpiresAt) <= nowMs) {
-    throw new ApiError(401, 'TOKEN_EXPIRED', 'Device token has expired.');
+  if (Date.parse(record.tokenExpiresAt) <= nowMs) {
+    throw new ApiError(401, 'TOKEN_EXPIRED', 'Token has expired.');
   }
 
   const newToken = newBearerToken();
   const newHash = sha256Hex(newToken);
-  const newExpiresAt = new Date(nowMs + TOKEN_LIFETIME_MS).toISOString();
+  const newExpiresAt = new Date(nowMs + target.lifetimeMs).toISOString();
 
   if (auth.tokenMatchType === 'CURRENT') {
-    if (device.currentTokenHash !== auth.matchedTokenHash) {
+    if (record.currentTokenHash !== auth.matchedTokenHash) {
       throw new ApiError(409, 'CONFLICT', 'Token state changed concurrently.', true);
     }
-    if (device.lastRefreshOpId === refreshOpId) {
+    if (record.lastRefreshOpId === refreshOpId) {
       throw new ApiError(409, 'CONFLICT', 'Refresh operation already completed with the current token.', false);
     }
 
@@ -70,10 +101,9 @@ export async function handleRefreshDevice(
     try {
       await deps.doc.send(
         new UpdateCommand({
-          TableName: deps.config.devicesTable,
-          Key: { deviceId: auth.deviceId },
-          UpdateExpression:
-            'SET previousTokenHash = :prevHash, previousTokenValidUntil = :graceUntil, currentTokenHash = :newHash, tokenExpiresAt = :newExp, lastRefreshOpId = :opId, tokenVersion = tokenVersion + :one, lastSeenAt = :nowIso',
+          TableName: target.tableName,
+          Key: target.key,
+          UpdateExpression: `SET previousTokenHash = :prevHash, previousTokenValidUntil = :graceUntil, currentTokenHash = :newHash, tokenExpiresAt = :newExp, lastRefreshOpId = :opId, tokenVersion = tokenVersion + :one, ${target.lastActivityAttr} = :nowIso`,
           ConditionExpression:
             'attribute_not_exists(revokedAt) AND currentTokenHash = :prevHash AND tokenVersion = :ver',
           ExpressionAttributeValues: {
@@ -84,26 +114,29 @@ export async function handleRefreshDevice(
             ':opId': refreshOpId,
             ':one': 1,
             ':nowIso': nowIso,
-            ':ver': device.tokenVersion,
+            ':ver': record.tokenVersion,
           },
         }),
       );
     } catch (err) {
-      if (err instanceof ConditionalCheckFailedException || (err as { name?: string })?.name === 'ConditionalCheckFailedException') {
+      if (
+        err instanceof ConditionalCheckFailedException ||
+        (err as { name?: string })?.name === 'ConditionalCheckFailedException'
+      ) {
         throw new ApiError(409, 'CONFLICT', 'Concurrent token refresh lost.', true);
       }
       throw err;
     }
 
-    return jsonResponse(200, { deviceToken: newToken, tokenExpiresAt: newExpiresAt }, requestId);
+    return jsonResponse(200, target.buildBody(newToken, newExpiresAt), requestId);
   }
 
   // auth.tokenMatchType === 'PREVIOUS': only valid for retrying the exact same lost refreshOpId within original grace.
-  const graceDeadline = device.previousTokenValidUntil ?? 0;
+  const graceDeadline = record.previousTokenValidUntil ?? 0;
   if (nowEpoch > graceDeadline) {
     throw new ApiError(401, 'TOKEN_ROTATED', 'Previous token grace window expired.');
   }
-  if (device.lastRefreshOpId !== refreshOpId) {
+  if (record.lastRefreshOpId !== refreshOpId) {
     throw new ApiError(
       409,
       'CONFLICT',
@@ -115,11 +148,10 @@ export async function handleRefreshDevice(
   try {
     await deps.doc.send(
       new UpdateCommand({
-        TableName: deps.config.devicesTable,
-        Key: { deviceId: auth.deviceId },
+        TableName: target.tableName,
+        Key: target.key,
         // Never extend previousTokenValidUntil on retry.
-        UpdateExpression:
-          'SET currentTokenHash = :newHash, tokenExpiresAt = :newExp, tokenVersion = tokenVersion + :one, lastSeenAt = :nowIso',
+        UpdateExpression: `SET currentTokenHash = :newHash, tokenExpiresAt = :newExp, tokenVersion = tokenVersion + :one, ${target.lastActivityAttr} = :nowIso`,
         ConditionExpression:
           'attribute_not_exists(revokedAt) AND previousTokenHash = :prevHash AND previousTokenValidUntil >= :nowEpoch AND lastRefreshOpId = :opId AND tokenVersion = :ver',
         ExpressionAttributeValues: {
@@ -130,16 +162,19 @@ export async function handleRefreshDevice(
           ':prevHash': auth.matchedTokenHash,
           ':nowEpoch': nowEpoch,
           ':opId': refreshOpId,
-          ':ver': device.tokenVersion,
+          ':ver': record.tokenVersion,
         },
       }),
     );
   } catch (err) {
-    if (err instanceof ConditionalCheckFailedException || (err as { name?: string })?.name === 'ConditionalCheckFailedException') {
+    if (
+      err instanceof ConditionalCheckFailedException ||
+      (err as { name?: string })?.name === 'ConditionalCheckFailedException'
+    ) {
       throw new ApiError(409, 'CONFLICT', 'Concurrent token refresh retry conflicted.', true);
     }
     throw err;
   }
 
-  return jsonResponse(200, { deviceToken: newToken, tokenExpiresAt: newExpiresAt }, requestId);
+  return jsonResponse(200, target.buildBody(newToken, newExpiresAt), requestId);
 }

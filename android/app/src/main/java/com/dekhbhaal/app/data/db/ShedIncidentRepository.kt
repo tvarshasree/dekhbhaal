@@ -13,6 +13,7 @@ data class ShedLocalTelemetry(
     val lastPlugType: PlugType,
     val unresumedIncidentId: String?,
     val pendingEventCount: Int,
+    val rejectedEventCount: Int = 0,
 )
 
 interface ShedTelemetrySource {
@@ -38,12 +39,14 @@ class ShedIncidentRepository(private val db: DekhBhaalDatabase) : ShedTelemetryS
             dao.observeMonitorState(),
             dao.observeUnresumedIncidentId(),
             dao.observePendingEventCount(),
-        ) { state, unresumedId, pendingCount ->
+            dao.observeRejectedEventCount(),
+        ) { state, unresumedId, pendingCount, rejectedCount ->
             ShedLocalTelemetry(
                 lastPluggedIn = state?.lastPluggedIn,
                 lastPlugType = state?.lastPlugType?.let(::plugTypeOf) ?: PlugType.UNKNOWN,
                 unresumedIncidentId = unresumedId,
                 pendingEventCount = pendingCount,
+                rejectedEventCount = rejectedCount,
             )
         }
 
@@ -85,6 +88,37 @@ class ShedIncidentRepository(private val db: DekhBhaalDatabase) : ShedTelemetryS
         if (marked) dao.insertEvent(effect.event.toEntity())
         dao.upsertMonitorState(MonitorStateEntity(lastPluggedIn = true, lastPlugType = effect.plugType.name, updatedAtMs = effect.resumedAtMs))
         marked
+    }
+
+    suspend fun oldestPendingBatch(limit: Int = 50): List<EventEntity> =
+        dao.oldestPendingEvents(limit)
+
+    suspend fun pendingEventCount(): Int = dao.oldestPendingEvents(Int.MAX_VALUE).size
+
+    /**
+     * Atomically applies per-event batch outcomes:
+     * - Only [syncedIds] (accepted/duplicate) become SYNCED.
+     * - [rejectedOutcomes] become REJECTED with their error code for diagnostics.
+     * - Uncommitted/transient [retryableIds] remain PENDING with incremented attempt count.
+     */
+    suspend fun applyBatchOutcomes(
+        syncedIds: List<String>,
+        rejectedOutcomes: List<Pair<String, String>>,
+        retryableIds: List<String> = emptyList(),
+        retryableErrorCode: String? = null,
+    ) {
+        if (syncedIds.isEmpty() && rejectedOutcomes.isEmpty() && retryableIds.isEmpty()) return
+        db.withTransaction {
+            if (syncedIds.isNotEmpty()) {
+                dao.markEventsSynced(syncedIds)
+            }
+            for ((eventId, errorCode) in rejectedOutcomes) {
+                dao.markEventRejected(eventId, errorCode)
+            }
+            if (retryableIds.isNotEmpty()) {
+                dao.incrementPendingAttempts(retryableIds, retryableErrorCode)
+            }
+        }
     }
 
     suspend fun recordPlugState(effect: MonitorEffect.RecordPlugState) {

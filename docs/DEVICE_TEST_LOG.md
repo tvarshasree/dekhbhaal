@@ -210,3 +210,20 @@ Total after both sessions: 11 incidents, none open, no duplicates.
 | Battery optimization **Skip** vs **Allow** | Live OS state (`Restricted — reduced reliability while on battery`) shown when not exempt; Allow/Skip interactive test pending | ⏳ Partial (`Restricted` state verified; Allow/Skip tap pending) |
 | **30-min real screen-off + real cable pull at max volume** | Service survives 30 min screen off; real cable pull records incident with **0 sound / 0 vibration** | ⏳ Pending (requires physical cable pull) |
 | **Physical reboot + unlock + real cable pull** | `BootReceiver` restarts `ChargingMonitorService` after unlock; unplug recorded silently | ⏳ Pending (requires physical device reboot) |
+
+### P0-5 — Shed registration, outbox sync, heartbeat, Keystore storage (2026-12-18)
+
+> Note: WorkManager scheduling (`HeartbeatWorker` 15-minute minimum periodic interval and `OutboxSyncWorker`) is best-effort on Android. Offline tests use HTTPS `MockWebServer` + `okhttp-tls` and `WorkManagerTestInitHelper`; end-to-end live AWS sync tests depend on deploying to `ap-south-1`.
+
+**Automated & Emulator (`gradlew assembleDebug assembleRelease testDebugUnitTest lint connectedDebugAndroidTest` + backend Vitest on DynamoDB Local, 2026-12-18)**
+| Check | Scope & Result | Status |
+|---|---|---|
+| Backend (`tsc --noEmit`, `esbuild`, Vitest on DynamoDB Local `3.3.2`) | **5/5 files, 17/17 pass**: `setupAndAuth` (3), `eventsAndSync` (4), `edgeCases` (5), `notifierAndSecurity` (3), `ownerAndHeartbeat` (2: `OwnerSessions` isolation, independent owner/device refresh, 3-item setup recovery rollback on revoked credential, `FRESH`/`STALE`/`NEVER` vs `monitoringState`) | ✅ Pass |
+| `assembleDebug` & `assembleRelease` | Both debug (local/staging HTTPS) and release (`https://api.dekhbhaal.example/v1/`, `usesCleartextTraffic="false"`) build cleanly | ✅ Pass |
+| `testDebugUnitTest` | **66/66 pass** (`KeystoreCredentialStoreTest` Keystore unavailability & recovery secret erasure order, `ShedApiGatewayTest` MockWebServer crash recovery, independent `OWNER`/`DEVICE` lost-refresh retry, `429 Retry-After`, cleartext rejection, `ObservedMonitoringStateResolverTest`, `ShedSetupAndPairingViewModelTest` validation/reauth/scheduling, updated `CoreTest`, plus P0-1..P0-3 tests) | ✅ Pass |
+| `lint` | **0 errors** | ✅ Pass |
+| `connectedDebugAndroidTest` on `shed` AVD (**Android 15 / API 35**) | **18/18 pass** (incl. `OutboxAndWorkerIntegrationTest`: HTTPS `MockWebServer` + Room transactions across process death, partial batch `SYNCED`/`REJECTED`, `410 CURSOR_EXPIRED` full resync preserving `PENDING` outbox, offline expiry & Keystore failure preservation, `WorkManagerTestInitHelper` deduplication & `429 Retry-After` delay, `HeartbeatProcessor` `UNAVAILABLE` reporting) | ✅ Pass on API 35 AVD |
+| `connectedDebugAndroidTest` on **Phone A** (`moto g57 power`, serial `ZD222W4X7J`, **Android 17 / API 37**) | **18/18 pass** (same 4 instrumentation suites verified on physical Android 17) | ✅ Pass on Phone A |
+| Merged-manifest permissions (`merged_manifests/debug/.../AndroidManifest.xml`) | Declared: `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `RECEIVE_BOOT_COMPLETED`, `POST_NOTIFICATIONS`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Merged from libraries: `WAKE_LOCK` (`androidx.work` / core), `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (`androidx.core`). Verified `android:usesCleartextTraffic="false"` | ✅ Verified |
+| Interactive UI walkthrough on **Phone A** (`moto g57 power`, Android 17) | Installed `app-debug.apk`, navigated Language → Role → Shed Home → **Connect shed to cloud**, verified `"Connect shed to cloud"` card, `"Farm name"` / `"Shed name"` / `"Owner name"` / `"Debug HTTPS endpoint (optional)"` fields, and localized validation banner (`"Some information is not valid. Please check it and try again."`) via `uiautomator dump` | ✅ Verified on Phone A |
+| Live AWS `ap-south-1` online/airplane/force-stop unplug sync on Phone A | Online unplug → DynamoDB, airplane mode → single sync on reconnect, swipe away while pending | ⏳ Pending AWS deployment |

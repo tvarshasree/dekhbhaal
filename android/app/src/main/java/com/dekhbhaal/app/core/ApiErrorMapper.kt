@@ -20,6 +20,8 @@ object ApiErrorMapper {
         "NOT_FOUND" to R.string.error_not_found,
         "PAIRING_CODE_USED" to R.string.error_pairing_code_used,
         "PAIRING_CODE_EXPIRED" to R.string.error_pairing_code_expired,
+        "SETUP_ALREADY_COMPLETED" to R.string.error_setup_already_completed,
+        "SETUP_RECOVERY_EXPIRED" to R.string.error_setup_recovery_expired,
         "INCIDENT_RESOLVED" to R.string.error_incident_resolved,
         "CONFLICT" to R.string.error_conflict,
         "CURSOR_EXPIRED" to R.string.error_cursor_expired,

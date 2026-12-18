@@ -114,12 +114,24 @@ Each item lists its scope, automated checks, and physical-device checks (D = don
   - `notifier` stub `batchItemFailures` (`record.eventID`) & log redaction.
 - **D (deployed AWS, separate from DynamoDB Local):** `sam deploy` succeeds in `ap-south-1`; `scripts/smoke.ps1` (explicit `-Profile`, `ap-south-1`, unique IDs, redacted output) passes against the deployed stage.
 
-### P0-5 Shed registration, sync, heartbeat (2 h)
-- Setup screen → `setup/shed`; pairing-code screen (Primary / Backup 1 / Backup 2).
-- `OutboxSyncWorker` (unique work, network constraint, backoff per API_SPEC §4.1; `REJECTED` on non-retryable codes).
-- `HeartbeatWorker` (15 min periodic, **best-effort**) plus opportunistic heartbeats on start, transitions and reconnect.
-- Offline banner text from ARCHITECTURE §5.3.
-- **D (Moto):** online unplug → incident in DynamoDB within ~10 s; airplane mode → `PENDING` + banner → reconnect → exactly one incident; swipe the app away while pending → still syncs.
+### P0-5 Shed registration, sync, heartbeat (3 h)
+- **Backend additions (`OwnerSessions`, heartbeat, status):**
+  - Separate `OwnerSessions` DynamoDB table (PK `ownerCredentialId`, GSIs `currentTokenHash-index` / `previousTokenHash-index`, 7 d TTL, `tokenVersion`, `lastRefreshOpId`, `revokedAt`) + least-privilege `authorizer` & `api` IAM ARNs (never `*`).
+  - `POST /setup/shed`: returns both `deviceToken` (`SHED_DEVICE`, `Devices`, 30 d) and `ownerToken` (`SHED_OWNER`, `OwnerSessions`, 7 d); recovery rotates **both** credentials + updates `recoverySuccessCount` in one transaction and rolls back cleanly with no partial rotation if either credential is revoked.
+  - `POST /devices/refresh`: supports proactive `ownerToken` and `deviceToken` refresh independently using `refreshOpId` + 5-min grace; owner refresh never mutates `Devices` hashes, `tokenVersion`, or grace deadlines.
+  - `POST /sheds/{shedId}/heartbeat` (`SHED_DEVICE` only, inactive device → `403 FORBIDDEN_ROLE`, strict `monitoringState` enum) & `GET /sheds/{shedId}/status` (server-side `heartbeatStatus` `FRESH`/`STALE`/`NEVER` at 45-min threshold without overwriting `monitoringState`).
+- **Android client (`SecureCredentialStore`, networking, UI, workers):**
+  - `SecureCredentialStore` backed by `AndroidKeyStore` for tokens, owner credentials, and temporary `recoverySecret` (erased only after both tokens and DataStore metadata save); Keystore failure preserves Room outbox and prompts re-auth. Ordinary settings stay in `SettingsStore` (DataStore).
+  - Retrofit + OkHttp + `kotlinx.serialization`: release builds use a fixed HTTPS production endpoint (no cleartext HTTP allowed); debug builds may configure local/staging HTTPS endpoints.
+  - Setup screen → `setup/shed` + pairing-code screen (using `ownerToken` only) for Primary / Backup 1 / Backup 2.
+  - Proactive refresh workers/checks for `deviceToken` and `ownerToken`; preserves `PENDING` outbox rows during token expiry/revocation/reauth.
+  - `OutboxSyncWorker` (unique work, `NetworkType.CONNECTED`, backoff + `429 Retry-After`, process-death safe): only `accepted`/`duplicate` → `SYNCED`; `rejected` kept for diagnostics; `410 CURSOR_EXPIRED` triggers full `/sync` without marking events `REJECTED` or discarding `PENDING` events.
+  - `HeartbeatWorker` (15-min periodic minimum floor — documented best-effort + opportunistic triggers), inspecting actual `ChargingMonitorService` state; fresh heartbeat UI/docs never imply charging monitoring health.
+  - Offline banner + `ApiErrorMapper` updated for `SETUP_ALREADY_COMPLETED` and `SETUP_RECOVERY_EXPIRED`.
+- **Automated Tests:**
+  - Backend (Vitest + DynamoDB Local JAR): `OwnerSessions` vs `Devices` isolation, independent owner/device refresh & grace non-extension, atomic recovery rollback when either credential is revoked, inactive-device heartbeat `403`, `heartbeatStatus` (`FRESH`/`STALE`/`NEVER`) separate from `monitoringState`.
+  - Android (`MockWebServer`, `WorkManagerTestInitHelper`, unit tests): Keystore failure preserving outbox, crash before recovery wipe, lost refresh response retry, offline token expiry preserving `PENDING` events, process death mid-batch → `duplicate` idempotency, `410 CURSOR_EXPIRED` resync preserving `PENDING` events, duplicate worker enqueue idempotency, `429 Retry-After` timing, `HeartbeatWorker` service-failure (`UNAVAILABLE`) reporting.
+- **D (Moto):** online unplug → incident in DynamoDB within ~10 s; airplane mode → `PENDING` + banner → reconnect → exactly one incident; swipe app away while pending → still syncs; `OWNER` pairing code works while `DEVICE` telemetry token cannot call `pairing-code`.
 
 ### P0-6 Caretaker join and preferences (2 h)
 - Join → `POST_NOTIFICATIONS` → `register-token` → preferences (default/custom sound, vibration; SMS/email "Not available in this version").

@@ -41,9 +41,9 @@ class CoreTest {
     fun everyApiErrorCodeHasAMessage() {
         val specCodes = listOf(
             "VALIDATION_FAILED", "UNAUTHENTICATED", "TOKEN_EXPIRED", "TOKEN_ROTATED", "TOKEN_REVOKED",
-            "FORBIDDEN_ROLE", "NOT_A_MEMBER", "NOT_FOUND", "PAIRING_CODE_USED", "INCIDENT_RESOLVED",
-            "CONFLICT", "PAIRING_CODE_EXPIRED", "CURSOR_EXPIRED", "PAYLOAD_TOO_LARGE", "RATE_LIMITED",
-            "INTERNAL", "DEPENDENCY_UNAVAILABLE",
+            "FORBIDDEN_ROLE", "NOT_A_MEMBER", "NOT_FOUND", "PAIRING_CODE_USED", "SETUP_ALREADY_COMPLETED",
+            "SETUP_RECOVERY_EXPIRED", "INCIDENT_RESOLVED", "CONFLICT", "PAIRING_CODE_EXPIRED",
+            "CURSOR_EXPIRED", "PAYLOAD_TOO_LARGE", "RATE_LIMITED", "INTERNAL", "DEPENDENCY_UNAVAILABLE",
         )
         val unmapped = specCodes.filter { ApiErrorMapper.messageFor(it) == R.string.error_unknown }
         assertTrue("Unmapped error codes: $unmapped", unmapped.isEmpty())

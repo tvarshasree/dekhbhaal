@@ -145,8 +145,8 @@ The notification permission and the foreground-service permissions are separate:
 
 ### 5.5 Heartbeat (best-effort)
 - `HeartbeatWorker`: WorkManager periodic work, **15 min minimum interval** (Android's floor). Doze, OEM policies and battery saver can delay it. **Timing is not guaranteed**; nothing promises five-minute or exact execution.
-- Extra opportunistic heartbeats: on monitoring start, on each charging transition, and when connectivity returns.
-- Server: `GET /sheds/{id}/status` reports `lastHeartbeatAt`. The app shows **"Shed phone not heard from since 10:42"** after 45 min (3 × nominal interval). That wording reflects uncertainty, never "power failure".
+- Extra opportunistic heartbeats: on monitoring start, on each charging transition, and when connectivity returns. Always reports actual observed service/monitoring state (`MONITORING` / `STOPPED` / `UNAVAILABLE` / `NOT_STARTED`), never raw `monitoringEnabled` intent.
+- Server: `GET /sheds/{id}/status` returns `lastHeartbeatAt`, reported `monitoringState`, and a separately calculated `heartbeatStatus` (`FRESH` / `STALE` / `NEVER` using a **45-minute** threshold = 3 × nominal interval). **`STALE` never overwrites `monitoringState`**, and a **`FRESH` heartbeat never guarantees that charging detection is healthy** — it only shows recent network/WorkManager contact. When `heartbeatStatus == STALE`, the app displays **"Shed phone not heard from since 10:42"**.
 
 ---
 
@@ -213,9 +213,10 @@ Only declare what our code needs; **verify the merged manifest** (Android Studio
 | Table | PK / SK | Indexes / TTL | Attributes |
 |---|---|---|---|
 | `Sheds` | `shedId` | — | `farmName`, `shedName`, `ownerUserId`, `activeShedDeviceId`, `alertPolicy` {`ackTimeoutMin`, `repeatIntervalMin`, `maxAttempts`, `stopEscalationOnChargingResumed`}, `syncSeq` (Number), `version` (Number), `activeCodes` (≤ 3 `{code, expiresAtEpoch}`), `lastHeartbeatAt`, `monitoringState`, `openIncidentId` |
-| `SetupIdempotency` | `setupKey` (`sha256(Idempotency-Key)`) | TTL `expiresAtEpoch` (90 days, so late replays after 24 h never re-create sheds) | `farmId`, `shedId`, `userId`, `deviceId`, `recoverySecretHash`, `recoveryExpiresAtEpoch` (+24 h), `recoverySuccessCount` (max 5), `failedRecoveryAttempts` (max 5 lockout), `createdAt` *(zero plaintext tokens)* |
+| `SetupIdempotency` | `setupKey` (`sha256(Idempotency-Key)`) | TTL `expiresAtEpoch` (90 days, so late replays after 24 h never re-create sheds) | `farmId`, `shedId`, `userId`, `deviceId`, `ownerCredentialId`, `recoverySecretHash`, `recoveryExpiresAtEpoch` (+24 h), `recoverySuccessCount` (max 5), `failedRecoveryAttempts` (max 5 lockout), `createdAt` *(zero plaintext tokens)* |
 | `Users` | `userId` | GSI `shedId-index` | `shedId`, `name`, `role` (SHED_OWNER/CARETAKER), `caretakerRank` (PRIMARY/BACKUP), `backupOrder`, `language`, `notificationPrefs`, `notificationsEnabled` |
-| `Devices` | `deviceId` | GSIs `currentTokenHash-index`, `previousTokenHash-index` | `userId`, `shedId`, `role` (SHED_DEVICE/CARETAKER), `currentTokenHash`, `tokenExpiresAt`, `previousTokenHash`, `previousTokenValidUntil`, `tokenVersion` (Number), `lastRefreshOpId`, `revokedAt`, `revokedReason`, `fcmToken`, `fcmTokenInvalidAt`, `lastSeenAt`, `appVersion` |
+| `Devices` | `deviceId` | GSIs `currentTokenHash-index`, `previousTokenHash-index` | `userId`, `shedId`, `role` (`SHED_DEVICE`/`CARETAKER`), `currentTokenHash`, `tokenExpiresAt`, `previousTokenHash`, `previousTokenValidUntil`, `tokenVersion` (Number), `lastRefreshOpId`, `revokedAt`, `revokedReason`, `fcmToken`, `fcmTokenInvalidAt`, `lastSeenAt`, `appVersion` |
+| `OwnerSessions` | `ownerCredentialId` | GSIs `currentTokenHash-index`, `previousTokenHash-index` | `ownerUserId`, `shedId`, `role` (`SHED_OWNER`), `currentTokenHash`, `tokenExpiresAt` (+7 d), `previousTokenHash`, `previousTokenValidUntil`, `tokenVersion` (Number), `lastRefreshOpId`, `revokedAt`, `revokedReason`, `lastUsedAt`, `createdAt` |
 | `PairingCodes` | `code` | TTL `expiresAtEpoch` (15 min) | `shedId`, `rank`, `backupOrder`, `expiresAtEpoch` (checked explicitly on read), `createdByUserId`, `usedAt`, `usedByUserId` |
 | `RateLimits` | `key` (e.g. `join#ip#<hash>`) | TTL `expiresAtEpoch` | `count`, `windowStart` |
 | `Events` | `eventId` | GSI `incidentId-index` | `shedId`, `incidentId`, `type`, device timing fields (`occurredAt` for chronology), `receivedAt` (server audit time) |
@@ -229,8 +230,8 @@ Nothing that grows per incident lives inside the incident item.
 ### 8.2 Idempotency keys
 | Write | Key | Mechanism |
 |---|---|---|
-| Setup shed | `Idempotency-Key` + `recoverySecret` | `SetupIdempotency` `attribute_not_exists(setupKey)`; valid recovery rotates token (max 5 in 24 h) |
-| Token refresh | `refreshOpId` + `tokenVersion` | Conditional `UpdateItem` on `Devices`; same `refreshOpId` retry within grace rotates safely; different `refreshOpId` rejected |
+| Setup shed | `Idempotency-Key` + `recoverySecret` | `SetupIdempotency` `attribute_not_exists(setupKey)`; valid recovery atomically rotates both `Devices` and `OwnerSessions` + increments `recoverySuccessCount` (max 5 in 24 h), failing safely if either is revoked |
+| Token refresh | `refreshOpId` + `tokenVersion` | Independent conditional `UpdateItem` on `Devices` (device/caretaker) or `OwnerSessions` (owner); same `refreshOpId` retry within grace rotates safely without extending deadline |
 | Event upload | `eventId` (device UUID) | `PutItem … attribute_not_exists(eventId)` permanently (never 10-min `ClientRequestToken` alone); duplicate → `duplicate` result |
 | Incident creation | `incidentId` (device UUID) | Created only by the first event (`attribute_not_exists(incidentId)`); late interruption reconciles `AWAITING_INTERRUPTION` placeholder |
 | Notification send | `attemptId` = `{incidentId}#s{stepIndex}#{caretakerId}#r{retryNo}` (deterministic) | `PutItem … attribute_not_exists(attemptId)` before calling FCM |
@@ -468,10 +469,13 @@ All state writes are conditional on the allowed "from" states, so an out-of-orde
 ## 12. Security
 
 ### 12.1 Tokens
-- 32-byte random bearer token per device; only its SHA-256 hash (`currentTokenHash`) is stored.
-- **Lifetime 30 days. Concurrency-safe refresh (`POST /devices/refresh`):** requires `refreshOpId` and uses a conditional `UpdateItem` against `currentTokenHash` and `tokenVersion`. Moves `currentTokenHash → previousTokenHash` with a 5-minute grace window (`previousTokenValidUntil`). Retrying the **same `refreshOpId`** with `previousTokenHash` within grace rotates `currentTokenHash` **without extending the original grace deadline**; simultaneous refreshes with different `refreshOpId`s are rejected (`409 CONFLICT` / `401 TOKEN_ROTATED`) so a returned token is never invalidated. Using a rotated token after the grace period → `401 TOKEN_ROTATED`, logged as a security event.
-- **Revocation overrides both tokens:** `DELETE /devices/{deviceId}` removes `currentTokenHash`, `previousTokenHash`, and `previousTokenValidUntil`, and the authorizer rejects any revoked device (taking effect within the 60 s authorizer cache TTL).
-- The app refreshes when fewer than 7 days remain (daily WorkManager check). A token can't be refreshed after it expires; the device must re-join (shed: re-run setup with the owner; caretaker: new pairing code).
+- 32-byte random bearer tokens; only SHA-256 hashes (`currentTokenHash` / `previousTokenHash`) are stored on the server.
+- **Physical separation (`Devices` vs `OwnerSessions`):**
+  - `Devices` (`SHED_DEVICE` / `CARETAKER`): **30-day lifetime**, proactive refresh when `< 7 days` remain.
+  - `OwnerSessions` (`SHED_OWNER`): **7-day lifetime**, proactive refresh when `< 2 days` remain using the same `POST /devices/refresh` + `refreshOpId` + 5-min grace mechanism, **completely isolated** from `Devices` (owner refresh never mutates `Devices` hashes, `tokenVersion`, or grace deadlines).
+- **Concurrency-safe refresh (`POST /devices/refresh`):** requires `refreshOpId` and uses a conditional `UpdateItem` against `currentTokenHash` and `tokenVersion` on that credential's own table (`Devices` or `OwnerSessions`). Retrying the **same `refreshOpId`** with `previousTokenHash` within the 5-minute grace window rotates `currentTokenHash` **without extending `previousTokenValidUntil`**; simultaneous refreshes with different `refreshOpId`s are rejected (`409 CONFLICT` / `401 TOKEN_ROTATED`).
+- **Revocation overrides both tokens:** `DELETE /devices/{deviceId}` / owner revocation sets `revokedAt` and removes tokens, taking effect immediately in DB (within the 60 s authorizer cache TTL). Outbox `PENDING` events on Android are **never discarded** on token expiry or revocation.
+- **Client secure storage:** ordinary farm/shed settings remain in Preferences DataStore (`SettingsStore`); `deviceToken`, `ownerToken`, and temporary `recoverySecret` live in an `AndroidKeyStore`-backed `SecureCredentialStore`. Setup `recoverySecret` is erased only after **both** credentials and metadata persist durably. On Keystore corruption/invalidation, local Room outbox/incidents are preserved untouched and the user is prompted to re-authenticate.
 
 ### 12.2 Pairing codes
 - 6 digits, **single use** (`attribute_not_exists(usedAt)` conditional), 15 min TTL, at most 3 active codes per shed.
@@ -485,27 +489,27 @@ All state writes are conditional on the allowed "from" states, so an out-of-orde
 - App on `401 TOKEN_REVOKED`: stop upload/sync workers, keep local history read-only, show "This phone was removed from the shed. Join again." The shed phone keeps detecting and storing locally (I1, I4).
 
 ### 12.4 Authorization
-The Lambda authorizer resolves `deviceId`, `userId`, `userRole`, `deviceRole` and `shedId`. Each route checks role and shed membership (matrix in API_SPEC §6): `SHED_OWNER` controls pairing/policy/caretakers, `SHED_DEVICE` uploads shed events/heartbeats, caretakers cannot upload events or create pairing codes, and nobody can access another shed.
+The Lambda authorizer resolves `tokenScope` (`SHED_OWNER` / `SHED_DEVICE` / `CARETAKER`), `deviceId` (or `ownerCredentialId`), `userId`, `userRole`, `deviceRole` and `shedId` across `Devices` (`currentTokenHash-index` / `previousTokenHash-index`) and `OwnerSessions` (`currentTokenHash-index` / `previousTokenHash-index`). Each route checks both role/scope and shed membership (matrix in API_SPEC §6): `SHED_OWNER` (`OwnerSessions`) controls pairing/policy/caretakers, `SHED_DEVICE` (`Devices`, `deviceId === Sheds.activeShedDeviceId`) uploads shed events/heartbeats, caretakers cannot upload events or create pairing codes, and nobody can access another shed.
 
-### 12.5 Secrets
+### 12.5 Secrets & transport security
 - The FCM private key lives only in SSM SecureString and is read only by `notifier` and `alertTick`.
 - AWS credentials live only on the deployer's machine (IAM Identity Center/SSO preferred).
 - Nothing secret goes in the app or git. `google-services.json` is git-ignored with a template.
-- HTTPS only; cleartext traffic is disabled.
+- **HTTPS transport rules:** release builds use a fixed HTTPS production endpoint (`usesCleartextTraffic="false"`, never permitting cleartext HTTP); debug builds may configure local/staging HTTPS endpoints for development.
 
 ---
 
 ## 13. IAM permission matrix
 One execution role per function. Every function role also has `logs:CreateLogStream` + `logs:PutLogEvents` on **its own** pre-created log group only. Resources are table/index/queue/parameter ARNs, never `*`.
 
-| Resource → / Role ↓ | Sheds | Users | Devices | PairingCodes / RateLimits | Events | Incidents (+GSIs) | NotificationAttempts | ResponseActions | ShedChanges | Other |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `authorizer` | — | — | GetItem, Query (`currentTokenHash-index`, `previousTokenHash-index`) | — | — | — | — | — | — | — |
-| `api` | GetItem, UpdateItem (Tx) | GetItem, PutItem, UpdateItem, Query | GetItem, PutItem, UpdateItem | GetItem, BatchGetItem, PutItem, UpdateItem | PutItem, Query | GetItem, PutItem, UpdateItem (Tx), Query | Query (read history) | PutItem, Query | PutItem (Tx), Query | `SetupIdempotency` GetItem, PutItem, UpdateItem (Tx); `scheduler:DeleteSchedule` (group `dekhbhaal-alerts`); `lambda:InvokeFunction` on `alertTick` (test alerts, INCIDENT_UPDATE fan-out). **No FCM key.** |
-| `notifier` | UpdateItem (Tx seq) | — | GetItem, UpdateItem (`fcmTokenInvalidAt`) | — | — | UpdateItem (Tx) | PutItem, UpdateItem | — | PutItem (Tx) | Stream read on `Incidents` stream; `sqs:SendMessage` notifier DLQ; `scheduler:CreateSchedule` (group); `iam:PassRole` scheduler-invoke role; `ssm:GetParameter` FCM param; `kms:Decrypt` via SSM |
-| `alertTick` | UpdateItem (Tx seq) | — | GetItem, UpdateItem (`fcmTokenInvalidAt`) | — | — | GetItem, UpdateItem (Tx) | GetItem, PutItem, UpdateItem, Query | — | PutItem (Tx) | `scheduler:CreateSchedule` (group); `iam:PassRole` scheduler-invoke role; `ssm:GetParameter` FCM param; `kms:Decrypt` via SSM. **No stream, no DLQ, no delete** |
-| `reconciler` | — | — | — | — | — | Query (`alertPending-index`, `stepDue-index`) | Query | — | — | `lambda:InvokeFunction` on `alertTick` only. **No writes, no FCM key** |
-| Scheduler invoke role | — | — | — | — | — | — | — | — | — | `lambda:InvokeFunction` on `alertTick`, `reconciler`; `sqs:SendMessage` alertTick DLQ |
+| Resource → / Role ↓ | Sheds | Users | Devices | OwnerSessions | PairingCodes / RateLimits | Events | Incidents (+GSIs) | NotificationAttempts | ResponseActions | ShedChanges | Other |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `authorizer` | — | — | GetItem, Query (`currentTokenHash-index`, `previousTokenHash-index`) | GetItem, Query (`currentTokenHash-index`, `previousTokenHash-index`) | — | — | — | — | — | — | — |
+| `api` | GetItem, UpdateItem (Tx) | GetItem, PutItem, UpdateItem, Query | GetItem, PutItem, UpdateItem | GetItem, PutItem, UpdateItem | GetItem, BatchGetItem, PutItem, UpdateItem | PutItem, Query | GetItem, PutItem, UpdateItem (Tx), Query | Query (read history) | PutItem, Query | PutItem (Tx), Query | `SetupIdempotency` GetItem, PutItem, UpdateItem (Tx); `scheduler:DeleteSchedule` (group `dekhbhaal-alerts`); `lambda:InvokeFunction` on `alertTick` (test alerts, INCIDENT_UPDATE fan-out). **No FCM key.** |
+| `notifier` | UpdateItem (Tx seq) | — | GetItem, UpdateItem (`fcmTokenInvalidAt`) | — | — | — | UpdateItem (Tx) | PutItem, UpdateItem | — | PutItem (Tx) | Stream read on `Incidents` stream; `sqs:SendMessage` notifier DLQ; `scheduler:CreateSchedule` (group); `iam:PassRole` scheduler-invoke role; `ssm:GetParameter` FCM param; `kms:Decrypt` via SSM |
+| `alertTick` | UpdateItem (Tx seq) | — | GetItem, UpdateItem (`fcmTokenInvalidAt`) | — | — | — | GetItem, UpdateItem (Tx) | GetItem, PutItem, UpdateItem, Query | — | PutItem (Tx) | `scheduler:CreateSchedule` (group); `iam:PassRole` scheduler-invoke role; `ssm:GetParameter` FCM param; `kms:Decrypt` via SSM. **No stream, no DLQ, no delete** |
+| `reconciler` | — | — | — | — | — | — | Query (`alertPending-index`, `stepDue-index`) | Query | — | — | `lambda:InvokeFunction` on `alertTick` only. **No writes, no FCM key** |
+| Scheduler invoke role | — | — | — | — | — | — | — | — | — | — | `lambda:InvokeFunction` on `alertTick`, `reconciler`; `sqs:SendMessage` alertTick DLQ |
 | Deployer identity | CloudFormation, Lambda, API Gateway, DynamoDB, Scheduler, SQS, SNS, CloudWatch, IAM role creation scoped to `dekhbhaal-*`, SAM artifact bucket. Used only from the developer machine. |
 
 `notifier` and `alertTick` differ: only `notifier` reads the stream and writes to the notifier DLQ; only `alertTick` loads incidents by ID and queries attempts for retries. `api` and `reconciler` never hold the FCM key.

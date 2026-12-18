@@ -30,6 +30,21 @@ interface ShedDao {
     @Query("SELECT COUNT(*) FROM events WHERE sync_state = 'PENDING'")
     fun observePendingEventCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM events WHERE sync_state = 'REJECTED'")
+    fun observeRejectedEventCount(): Flow<Int>
+
+    @Query("SELECT * FROM events WHERE sync_state = 'PENDING' ORDER BY occurred_at_ms ASC, event_id ASC LIMIT :limit")
+    suspend fun oldestPendingEvents(limit: Int = 50): List<EventEntity>
+
+    @Query("UPDATE events SET sync_state = 'SYNCED', last_error_code = NULL WHERE event_id IN (:eventIds)")
+    suspend fun markEventsSynced(eventIds: List<String>)
+
+    @Query("UPDATE events SET sync_state = 'REJECTED', last_error_code = :errorCode, attempts = attempts + 1 WHERE event_id = :eventId")
+    suspend fun markEventRejected(eventId: String, errorCode: String)
+
+    @Query("UPDATE events SET attempts = attempts + 1, last_error_code = :errorCode WHERE event_id IN (:eventIds) AND sync_state = 'PENDING'")
+    suspend fun incrementPendingAttempts(eventIds: List<String>, errorCode: String?)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertIncident(incident: ShedIncidentEntity)
 

@@ -1,29 +1,55 @@
 package com.dekhbhaal.app
 
 import android.content.Context
+import com.dekhbhaal.app.core.AndroidConnectivityObserver
 import com.dekhbhaal.app.core.AndroidDeviceStateReader
+import com.dekhbhaal.app.core.ConnectivitySource
 import com.dekhbhaal.app.core.DeviceStateReader
+import com.dekhbhaal.app.core.KeystoreCredentialStore
+import com.dekhbhaal.app.core.SecureCredentialStore
 import com.dekhbhaal.app.data.db.DekhBhaalDatabase
 import com.dekhbhaal.app.data.db.ShedIncidentRepository
 import com.dekhbhaal.app.data.prefs.SettingsStore
+import com.dekhbhaal.app.data.remote.ApiEndpointPolicy
+import com.dekhbhaal.app.data.remote.DekhBhaalApiFactory
+import com.dekhbhaal.app.data.remote.ShedApiGateway
 import com.dekhbhaal.app.shed.monitor.AndroidShedServiceController
 import com.dekhbhaal.app.shed.monitor.BootRecoveryHandler
 import com.dekhbhaal.app.shed.monitor.ChargingMonitor
 import com.dekhbhaal.app.shed.monitor.PowerStateReader
 import com.dekhbhaal.app.shed.monitor.ShedServiceController
+import com.dekhbhaal.app.shed.sync.AndroidShedWorkScheduler
+import com.dekhbhaal.app.shed.sync.HeartbeatProcessor
+import com.dekhbhaal.app.shed.sync.OutboxSyncProcessor
+import com.dekhbhaal.app.shed.sync.ShedWorkScheduler
+import kotlinx.coroutines.flow.first
 
-/** Manual dependency container. Later milestones add the API client and workers. */
+/** Manual dependency container connecting persistence, Keystore credentials, networking, and workers. */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
     val settingsStore = SettingsStore(appContext)
 
+    val credentialStore: SecureCredentialStore by lazy {
+        KeystoreCredentialStore(appContext)
+    }
+
     private val database by lazy { DekhBhaalDatabase.create(appContext) }
 
     val shedIncidentRepository by lazy { ShedIncidentRepository(database) }
 
-    val chargingMonitor by lazy {
-        ChargingMonitor(appContext, shedIncidentRepository, PowerStateReader(appContext))
+    private val powerStateReader by lazy { PowerStateReader(appContext) }
+
+    val workScheduler: ShedWorkScheduler by lazy {
+        AndroidShedWorkScheduler(appContext)
+    }
+
+    val connectivityObserver: ConnectivitySource by lazy {
+        AndroidConnectivityObserver(appContext)
+    }
+
+    val deviceStateReader: DeviceStateReader by lazy {
+        AndroidDeviceStateReader(appContext)
     }
 
     val serviceController: ShedServiceController by lazy {
@@ -34,7 +60,50 @@ class AppContainer(context: Context) {
         BootRecoveryHandler(settingsStore, serviceController)
     }
 
-    val deviceStateReader: DeviceStateReader by lazy {
-        AndroidDeviceStateReader(appContext)
+    private val okHttpClient by lazy { DekhBhaalApiFactory.defaultOkHttpClient() }
+
+    val apiGateway by lazy {
+        ShedApiGateway(
+            settingsStore = settingsStore,
+            credentialStore = credentialStore,
+            apiProvider = {
+                val current = settingsStore.settings.first()
+                DekhBhaalApiFactory.create(ApiEndpointPolicy.resolveBaseUrl(current), okHttpClient)
+            },
+        )
+    }
+
+    val outboxSyncProcessor by lazy {
+        OutboxSyncProcessor(
+            settingsStore = settingsStore,
+            repository = shedIncidentRepository,
+            gateway = apiGateway,
+        )
+    }
+
+    val heartbeatProcessor by lazy {
+        HeartbeatProcessor(
+            settingsStore = settingsStore,
+            repository = shedIncidentRepository,
+            serviceController = serviceController,
+            deviceStateReader = deviceStateReader,
+            powerReader = { powerStateReader.read() },
+            gateway = apiGateway,
+        )
+    }
+
+    val chargingMonitor by lazy {
+        ChargingMonitor(
+            context = appContext,
+            repository = shedIncidentRepository,
+            reader = powerStateReader,
+            onEventPersisted = {
+                workScheduler.enqueueOutboxSync()
+                workScheduler.enqueueOpportunisticHeartbeat()
+            },
+            onTransitionObserved = {
+                workScheduler.enqueueOpportunisticHeartbeat()
+            },
+        )
     }
 }

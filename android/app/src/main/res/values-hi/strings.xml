@@ -116,6 +116,8 @@
     <string name="error_not_found">नहीं मिला। हो सकता है इसे हटा दिया गया हो।</string>
     <string name="error_pairing_code_used">यह कोड पहले ही इस्तेमाल हो चुका है। नया कोड माँगें।</string>
     <string name="error_pairing_code_expired">इस कोड की समय-सीमा खत्म हो गई है। नया कोड माँगें।</string>
+    <string name="error_setup_already_completed">इस कुंजी से सेटअप पहले ही पूरा हो चुका है। कृपया नया सेटअप शुरू करें।</string>
+    <string name="error_setup_recovery_expired">24 घंटे की सेटअप रिकवरी अवधि समाप्त हो गई है। कृपया शेड का फिर से सेटअप करें।</string>
     <string name="error_incident_resolved">यह सूचना पहले ही बंद की जा चुकी है।</string>
     <string name="error_conflict">किसी और ने इसी समय इसे बदला है। कृपया फिर से कोशिश करें।</string>
     <string name="error_cursor_expired">सभी सूचनाएँ फिर से लोड हो रही हैं…</string>
@@ -124,4 +126,44 @@
     <string name="error_internal">सर्वर में समस्या है। ऐप अपने-आप फिर से कोशिश करेगा।</string>
     <string name="error_dependency_unavailable">सेवा अभी उपलब्ध नहीं है। ऐप अपने-आप फिर से कोशिश करेगा।</string>
     <string name="error_unknown">कुछ गड़बड़ हो गई। कृपया फिर से कोशिश करें।</string>
+
+    <!-- P0-5 शेड पंजीकरण, सिंक और हार्टबीट -->
+    <string name="shed_setup_title">शेड को क्लाउड से जोड़ें</string>
+    <string name="shed_setup_intro">यह शेड फ़ोन पंजीकृत करें ताकि देखभाल करने वालों को बिजली जाने की सूचना मिल सके। ऑफ़लाइन घटनाएँ सुरक्षित रहेंगी।</string>
+    <string name="shed_setup_farm_label">फ़ार्म का नाम</string>
+    <string name="shed_setup_shed_label">शेड का नाम</string>
+    <string name="shed_setup_owner_label">मालिक का नाम</string>
+    <string name="shed_setup_debug_url_label">डीबग HTTPS एंडपॉइंट (वैकल्पिक)</string>
+    <string name="shed_setup_submit">शेड पंजीकृत करें</string>
+    <string name="shed_setup_in_progress">शेड पंजीकृत हो रहा है…</string>
+    <string name="shed_setup_recovering_note">रुका हुआ सेटअप सुरक्षित रूप से जारी रखा जा रहा है ताकि दोहरा शेड न बने।</string>
+    <string name="shed_setup_network_error">इंटरनेट कनेक्शन नहीं है। कृपया कनेक्शन जाँचें और फिर से कोशिश करें।</string>
+    <string name="shed_setup_keystore_error">इस फ़ोन पर सुरक्षित कुंजी संग्रहण अभी उपलब्ध नहीं है।</string>
+
+    <string name="pairing_title">देखभाल करने वाले को जोड़ें</string>
+    <string name="pairing_intro">एक बार उपयोग होने वाला 6 अंकों का कोड बनाएँ जो 15 मिनट तक मान्य रहेगा (एक समय में अधिकतम 3 कोड)।</string>
+    <string name="pairing_btn_primary">मुख्य देखभाल करने वाले का कोड</string>
+    <string name="pairing_btn_backup1">बैकअप 1 के लिए कोड</string>
+    <string name="pairing_btn_backup2">बैकअप 2 के लिए कोड</string>
+    <string name="pairing_code_label">जोड़ने का कोड</string>
+    <string name="pairing_expires_at">%1$s तक मान्य</string>
+    <string name="pairing_rank_primary">मुख्य देखभाल करने वाला</string>
+    <string name="pairing_rank_backup">बैकअप %1$d</string>
+    <string name="pairing_owner_reauth_note">मालिक सत्र की अवधि समाप्त हो गई है या रद्द कर दी गई है। नया कोड बनाने के लिए फिर से प्रमाणीकरण करें; निगरानी जारी है।</string>
+
+    <string name="shed_offline_banner_title">ऑफ़लाइन — घटनाएँ फ़ोन में सहेजी जा रही हैं</string>
+    <string name="shed_offline_banner_message">बिजली की घटनाएँ फ़ोन में सुरक्षित हैं और इंटरनेट आने पर अपने-आप सिंक हो जाएँगी।</string>
+    <string name="shed_reauth_title">फिर से प्रमाणीकरण आवश्यक है</string>
+    <string name="shed_reauth_message">क्लाउड पहुँच नवीनीकरण की आवश्यकता है। लंबित घटनाएँ फ़ोन में सुरक्षित हैं और दोबारा जुड़ने पर सिंक होंगी।</string>
+    <string name="shed_keystore_degraded_message">फ़ोन का सुरक्षित कुंजी संग्रहण उपलब्ध नहीं हो सका। स्थानीय घटनाएँ सुरक्षित हैं; कृपया इस शेड फ़ोन को फिर से जोड़ें।</string>
+    <string name="action_setup_shed">शेड जोड़ें</string>
+    <string name="action_reauth_shed">शेड फिर से जोड़ें</string>
+    <string name="action_add_caretaker">देखभाल करने वाला जोड़ें</string>
+    <string name="action_sync_now">अभी सिंक करें</string>
+    <string name="status_label_heartbeat">आख़िरी हार्टबीट</string>
+    <string name="status_value_never">अभी तक नहीं भेजा गया</string>
+    <string name="shed_heartbeat_disclaimer">हार्टबीट सर्वोत्तम प्रयास पर आधारित है (न्यूनतम 15 मिनट Android अंतराल) और यह चार्जिंग निगरानी के स्वस्थ होने का प्रमाण नहीं है।</string>
+    <string name="status_label_rejected_events">अस्वीकृत निदान घटनाएँ</string>
+    <string name="status_value_online">ऑनलाइन</string>
+    <string name="status_value_offline">ऑफ़लाइन</string>
 </resources>

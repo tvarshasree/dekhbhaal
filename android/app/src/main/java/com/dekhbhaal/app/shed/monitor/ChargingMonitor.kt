@@ -40,6 +40,8 @@ class ChargingMonitor(
     private val config: MonitorConfig = MonitorConfig(),
     private val ids: IdGenerator = UuidIdGenerator,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onEventPersisted: () -> Unit = {},
+    private val onTransitionObserved: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -177,14 +179,17 @@ class ChargingMonitor(
                 } else {
                     Log.i(TAG, "incident opened ${effect.incidentId} detectedLate=${effect.detectedLate}")
                 }
+                onEventPersisted()
             }
             is MonitorEffect.RecordChargingResumed -> {
                 val marked = withContext(NonCancellable) { repository.recordChargingResumed(effect) }
                 Log.i(TAG, "charging resumed ${effect.incidentId} recorded=$marked detectedLate=${effect.event.detectedLate}")
+                if (marked) onEventPersisted() else onTransitionObserved()
             }
             is MonitorEffect.RecordPlugState -> {
                 withContext(NonCancellable) { repository.recordPlugState(effect) }
                 Log.i(TAG, "plug state pluggedIn=${effect.pluggedIn}")
+                onTransitionObserved()
             }
         }
     }

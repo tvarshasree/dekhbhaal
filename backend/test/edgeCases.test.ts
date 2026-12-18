@@ -56,11 +56,12 @@ describe('P0-4 Edge Cases: Validation, Concurrency, Chronological Sort, Sync Pag
     expect(setup.statusCode).toBe(201);
     const shedId = setup.body.shedId as string;
     const token = setup.body.deviceToken as string;
+    const ownerToken = setup.body.ownerToken as string;
 
     const badRank = await env.callApi({
       method: 'POST',
       path: `/v1/sheds/${shedId}/pairing-code`,
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${ownerToken}` },
       useGatewayAuthorizer: true,
       body: { rank: 'ADMIN' },
     });
@@ -69,7 +70,7 @@ describe('P0-4 Edge Cases: Validation, Concurrency, Chronological Sort, Sync Pag
     const badBackupOrder = await env.callApi({
       method: 'POST',
       path: `/v1/sheds/${shedId}/pairing-code`,
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${ownerToken}` },
       useGatewayAuthorizer: true,
       body: { rank: 'BACKUP', backupOrder: 0 },
     });
@@ -239,7 +240,8 @@ describe('P0-4 Edge Cases: Validation, Concurrency, Chronological Sort, Sync Pag
       body: { farmName: 'Ladder Farm', shedName: 'Ladder Shed', ownerName: 'Boss', language: 'en' },
     });
     const shedId = setup.body.shedId as string;
-    const ownerToken = setup.body.deviceToken as string;
+    const deviceToken = setup.body.deviceToken as string;
+    const ownerToken = setup.body.ownerToken as string;
 
     // Create PRIMARY, BACKUP order 2, BACKUP order 1 pairing codes.
     const pCodeRes = await env.callApi({
@@ -304,7 +306,7 @@ describe('P0-4 Edge Cases: Validation, Concurrency, Chronological Sort, Sync Pag
     const evtRes = await env.callApi({
       method: 'POST',
       path: `/v1/sheds/${shedId}/events/batch`,
-      headers: { Authorization: `Bearer ${ownerToken}` },
+      headers: { Authorization: `Bearer ${deviceToken}` },
       useGatewayAuthorizer: true,
       body: {
         events: [

@@ -96,6 +96,28 @@ function tableDefinitions(config: BackendConfig): CreateTableCommandInput[] {
       ],
     },
     {
+      TableName: config.ownerSessionsTable,
+      BillingMode: 'PAY_PER_REQUEST',
+      AttributeDefinitions: [
+        { AttributeName: 'ownerCredentialId', AttributeType: 'S' },
+        { AttributeName: 'currentTokenHash', AttributeType: 'S' },
+        { AttributeName: 'previousTokenHash', AttributeType: 'S' },
+      ],
+      KeySchema: [{ AttributeName: 'ownerCredentialId', KeyType: 'HASH' }],
+      GlobalSecondaryIndexes: [
+        {
+          IndexName: 'currentTokenHash-index',
+          KeySchema: [{ AttributeName: 'currentTokenHash', KeyType: 'HASH' }],
+          Projection: { ProjectionType: 'ALL' },
+        },
+        {
+          IndexName: 'previousTokenHash-index',
+          KeySchema: [{ AttributeName: 'previousTokenHash', KeyType: 'HASH' }],
+          Projection: { ProjectionType: 'ALL' },
+        },
+      ],
+    },
+    {
       TableName: config.pairingCodesTable,
       BillingMode: 'PAY_PER_REQUEST',
       AttributeDefinitions: [{ AttributeName: 'code', AttributeType: 'S' }],
