@@ -64,15 +64,26 @@ $ownerToken = $setup.ownerToken
 if (-not $shedId -or -not $shedToken -or -not $ownerToken) { throw "setup/shed missing shedId, deviceToken, or ownerToken" }
 Write-Host "1. setup/shed OK (shedId=$shedId)"
 
-# 2. Refresh shed token + owner token independently (never print tokens)
-$refreshed = Invoke-Api -Method "POST" -Path "/devices/refresh" `
-    -Headers @{ Authorization = "Bearer $shedToken" } `
-    -Body @{ refreshOpId = [Guid]::NewGuid().ToString() }
+# 2. Refresh shed + owner tokens with their refresh credentials (never print them)
+function Invoke-Refresh {
+    param([string]$RefreshToken)
+    if (-not $RefreshToken) { throw "setup/shed missing a refresh token" }
+    # As the app does: generate the next secret locally and send only its SHA-256 hash.
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
+    $secret = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $hash = -join ($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($secret)) | ForEach-Object { $_.ToString("x2") })
+    $sha.Dispose()
+    return Invoke-Api -Method "POST" -Path "/devices/refresh" `
+        -Body @{ refreshToken = $RefreshToken; nextRefreshTokenHash = $hash }
+}
+$refreshed = Invoke-Refresh -RefreshToken $setup.deviceRefreshToken
 $shedToken = $refreshed.deviceToken
 if (-not $shedToken) { throw "devices/refresh missing deviceToken" }
-$refreshedOwner = Invoke-Api -Method "POST" -Path "/devices/refresh" `
-    -Headers @{ Authorization = "Bearer $ownerToken" } `
-    -Body @{ refreshOpId = [Guid]::NewGuid().ToString() }
+$refreshedOwner = Invoke-Refresh -RefreshToken $setup.ownerRefreshToken
 $ownerToken = $refreshedOwner.ownerToken
 if (-not $ownerToken) { throw "devices/refresh missing ownerToken" }
 Write-Host "2. devices/refresh OK (device + owner independent)"
