@@ -1,10 +1,25 @@
 package com.dekhbhaal.app.shed.ui
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.dekhbhaal.app.R
+import com.dekhbhaal.app.core.SystemDeviceState
+import com.dekhbhaal.app.data.prefs.MonitoringFailureReason
+import com.dekhbhaal.app.data.prefs.MonitoringStatus
+import com.dekhbhaal.app.ui.components.ActionCard
+import com.dekhbhaal.app.ui.components.BigButton
 import com.dekhbhaal.app.ui.components.NoteCard
 import com.dekhbhaal.app.ui.components.ScreenScaffold
+import com.dekhbhaal.app.ui.components.SecondaryButton
 import com.dekhbhaal.app.ui.components.SectionHeader
 import com.dekhbhaal.app.ui.components.SettingsRow
 import com.dekhbhaal.app.ui.components.StatusHeroCard
@@ -13,28 +28,150 @@ import com.dekhbhaal.app.ui.theme.DekhBhaalIcons
 import com.dekhbhaal.app.ui.theme.StatusTone
 
 /**
- * Shed phone home. Layout: headline status → status checklist → "this phone is silent" note →
- * settings. Monitoring arrives in P0-2/P0-3; until then the headline says plainly that monitoring
- * is not running, and each checklist row says it starts after setup (no made-up values).
+ * Shed phone home (P0-3): foreground monitoring controls, live charging/outbox telemetry,
+ * independent notification-drawer warning, optional battery-optimization prompt, and checklist.
  *
  * The shed phone never plays an alarm, and never uses the ALERT tone.
  */
 @Composable
 fun ShedHomeScreen(
+    uiState: ShedHomeUiState,
+    onRefreshDeviceState: () -> Unit,
+    onStartMonitoring: () -> Unit,
+    onStopMonitoring: () -> Unit,
+    onSkipBatteryOptimization: () -> Unit,
+    onBatteryRequestUnavailable: () -> Unit,
+    onOpenChecklist: () -> Unit,
     onChangeLanguage: () -> Unit,
     onChangeRole: () -> Unit,
 ) {
+    val context = LocalContext.current
+    LifecycleResumeEffect(Unit) {
+        onRefreshDeviceState()
+        onPauseOrDispose { }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        onRefreshDeviceState()
+    }
+    val settingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        onRefreshDeviceState()
+    }
+
+    val hero = resolveShedHero(uiState)
     val afterSetup = stringResource(R.string.status_value_after_setup)
+
     ScreenScaffold(title = stringResource(R.string.home_shed_title), headerIcon = DekhBhaalIcons.Shed) {
         StatusHeroCard(
-            title = stringResource(R.string.status_monitoring_unavailable),
-            message = stringResource(R.string.home_shed_not_set_up),
-            tone = StatusTone.WARNING,
-            icon = DekhBhaalIcons.Attention,
+            title = stringResource(hero.titleRes),
+            message = stringResource(hero.messageRes),
+            tone = hero.tone,
+            icon = hero.icon,
         )
 
+        when {
+            uiState.isMonitoringActive -> {
+                SecondaryButton(
+                    text = stringResource(R.string.action_stop_monitoring),
+                    onClick = onStopMonitoring,
+                )
+            }
+            uiState.monitoringStatus == MonitoringStatus.START_REQUESTED -> Unit
+            else -> {
+                val labelRes = if (uiState.monitoringStatus == MonitoringStatus.START_FAILED) {
+                    R.string.action_retry_monitoring
+                } else {
+                    R.string.action_start_monitoring
+                }
+                BigButton(
+                    text = stringResource(labelRes),
+                    onClick = onStartMonitoring,
+                )
+            }
+        }
+
+        if (!uiState.notificationsEnabled) {
+            ActionCard(
+                title = stringResource(R.string.shed_notif_off_title),
+                message = stringResource(R.string.shed_notif_off_message),
+                tone = StatusTone.WARNING,
+                icon = DekhBhaalIcons.Attention,
+                primaryLabel = stringResource(R.string.action_allow_notifications),
+                onPrimaryClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        launchSafely(context, SystemDeviceState.appNotificationSettingsIntent(context), settingsLauncher::launch)
+                    }
+                },
+                secondaryLabel = stringResource(R.string.action_open_notification_settings),
+                onSecondaryClick = {
+                    val opened = launchSafely(
+                        context,
+                        SystemDeviceState.appNotificationSettingsIntent(context),
+                        settingsLauncher::launch,
+                    )
+                    if (!opened) {
+                        launchSafely(context, SystemDeviceState.appDetailsSettingsIntent(context), settingsLauncher::launch)
+                    }
+                },
+            )
+        }
+
+        if (!uiState.batteryOptimizationExempt && !uiState.batteryPromptSkipped) {
+            val promptMsg = if (uiState.batteryRequestUnavailable) {
+                stringResource(R.string.shed_battery_request_unavailable)
+            } else {
+                stringResource(R.string.shed_battery_prompt_message)
+            }
+            ActionCard(
+                title = stringResource(R.string.shed_battery_prompt_title),
+                message = promptMsg,
+                tone = StatusTone.NEUTRAL,
+                icon = DekhBhaalIcons.Battery,
+                primaryLabel = stringResource(R.string.action_allow_battery_unrestricted),
+                onPrimaryClick = {
+                    requestBatteryExemption(
+                        context = context,
+                        launch = settingsLauncher::launch,
+                        onUnavailable = onBatteryRequestUnavailable,
+                    )
+                },
+                secondaryLabel = stringResource(R.string.action_skip),
+                onSecondaryClick = onSkipBatteryOptimization,
+            )
+        }
+
         SectionHeader(stringResource(R.string.section_status))
-        StatusRow(stringResource(R.string.status_label_charging), afterSetup, DekhBhaalIcons.Bolt, StatusTone.NEUTRAL)
+        val (chargingValue, chargingTone) = when {
+            uiState.unresumedIncidentId != null || uiState.lastPluggedIn == false ->
+                stringResource(R.string.shed_status_charging_unplugged) to StatusTone.WARNING
+            uiState.lastPluggedIn == true ->
+                stringResource(R.string.shed_status_charging_plugged) to StatusTone.GOOD
+            else ->
+                stringResource(R.string.shed_status_charging_waiting) to StatusTone.NEUTRAL
+        }
+        StatusRow(stringResource(R.string.status_label_charging), chargingValue, DekhBhaalIcons.Bolt, chargingTone)
+
+        StatusRow(
+            label = stringResource(R.string.shed_status_label_pending_events),
+            value = stringResource(R.string.shed_status_pending_events_count, uiState.pendingEventCount),
+            icon = DekhBhaalIcons.Clock,
+            tone = if (uiState.pendingEventCount > 0) StatusTone.WARNING else StatusTone.NEUTRAL,
+        )
+
+        val batteryValue = if (uiState.batteryOptimizationExempt) {
+            stringResource(R.string.shed_status_battery_exempt)
+        } else {
+            stringResource(R.string.shed_status_battery_reduced)
+        }
+        val batteryTone = if (uiState.batteryOptimizationExempt) StatusTone.GOOD else StatusTone.NEUTRAL
+        StatusRow(stringResource(R.string.shed_status_label_battery_opt), batteryValue, DekhBhaalIcons.Battery, batteryTone)
+
         StatusRow(stringResource(R.string.status_label_internet), afterSetup, DekhBhaalIcons.Wifi, StatusTone.NEUTRAL)
         StatusRow(stringResource(R.string.status_label_last_sync), afterSetup, DekhBhaalIcons.Sync, StatusTone.NEUTRAL)
 
@@ -45,7 +182,80 @@ fun ShedHomeScreen(
         )
 
         SectionHeader(stringResource(R.string.section_settings))
+        SettingsRow(stringResource(R.string.action_open_checklist), DekhBhaalIcons.Checklist, onOpenChecklist)
         SettingsRow(stringResource(R.string.action_change_language), DekhBhaalIcons.Language, onChangeLanguage)
         SettingsRow(stringResource(R.string.action_change_role), DekhBhaalIcons.Swap, onChangeRole)
+    }
+}
+
+private data class ShedHeroSpec(
+    val titleRes: Int,
+    val messageRes: Int,
+    val tone: StatusTone,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+)
+
+private fun resolveShedHero(state: ShedHomeUiState): ShedHeroSpec = when {
+    state.isMonitoringActive && state.unresumedIncidentId != null -> ShedHeroSpec(
+        titleRes = R.string.status_charging_stopped,
+        messageRes = R.string.shed_hero_interrupted_message,
+        tone = StatusTone.WARNING,
+        icon = DekhBhaalIcons.Attention,
+    )
+    state.isMonitoringActive -> ShedHeroSpec(
+        titleRes = R.string.status_monitoring,
+        messageRes = R.string.shed_hero_monitoring_message,
+        tone = StatusTone.GOOD,
+        icon = DekhBhaalIcons.Check,
+    )
+    state.monitoringStatus == MonitoringStatus.START_REQUESTED -> ShedHeroSpec(
+        titleRes = R.string.shed_hero_starting_title,
+        messageRes = R.string.shed_hero_starting_message,
+        tone = StatusTone.NEUTRAL,
+        icon = DekhBhaalIcons.Clock,
+    )
+    state.monitoringStatus == MonitoringStatus.START_FAILED -> ShedHeroSpec(
+        titleRes = R.string.status_monitoring_unavailable,
+        messageRes = when (state.monitoringFailureReason) {
+            MonitoringFailureReason.FGS_START_NOT_ALLOWED -> R.string.shed_hero_failed_fgs_blocked
+            MonitoringFailureReason.SECURITY_EXCEPTION,
+            MonitoringFailureReason.FGS_TYPE_NOT_ALLOWED, -> R.string.shed_hero_failed_permission
+            else -> R.string.shed_hero_failed_general
+        },
+        tone = StatusTone.WARNING,
+        icon = DekhBhaalIcons.Attention,
+    )
+    else -> ShedHeroSpec(
+        titleRes = R.string.shed_hero_stopped_title,
+        messageRes = R.string.shed_hero_stopped_message,
+        tone = StatusTone.WARNING,
+        icon = DekhBhaalIcons.Attention,
+    )
+}
+
+internal fun requestBatteryExemption(
+    context: Context,
+    launch: (Intent) -> Unit,
+    onUnavailable: () -> Unit,
+) {
+    val direct = launchSafely(context, SystemDeviceState.requestIgnoreBatteryOptimizationsIntent(context), launch)
+    if (direct) return
+    val listFallback = launchSafely(context, SystemDeviceState.batteryOptimizationListIntent(), launch)
+    if (!listFallback) onUnavailable()
+}
+
+internal fun launchSafely(
+    context: Context,
+    intent: Intent,
+    launch: (Intent) -> Unit,
+): Boolean {
+    if (intent.resolveActivity(context.packageManager) == null) return false
+    return try {
+        launch(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 }

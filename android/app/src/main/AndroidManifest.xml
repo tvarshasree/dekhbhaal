@@ -2,8 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- P0-1 declares no permissions. Each later milestone adds only what it uses
-         (see docs/ARCHITECTURE.md §7); merged-manifest results go in docs/DEVICE_TEST_LOG.md. -->
+    <!-- P0-3 permissions: only what Shed foreground monitoring, silent status notification,
+         boot/update restart, and optional battery-optimization prompt require (docs/ARCHITECTURE.md §7).
+         No sound/vibration or network permissions are declared here. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".DekhBhaalApp"
@@ -27,6 +33,28 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Provisional specialUse foreground service for continuous shed charging monitoring.
+             Google Play specialUse approval is not guaranteed. -->
+        <service
+            android:name=".shed.monitor.ChargingMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Continuous charging-connection monitoring on a dedicated poultry-shed phone to detect possible power interruptions while offline or screen-off." />
+        </service>
+
+        <!-- Resumes shed monitoring after user unlock on reboot or after an app update. -->
+        <receiver
+            android:name=".shed.monitor.BootReceiver"
+            android:directBootAware="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Lets AppCompat persist the per-app language on Android 12 and below. -->
         <service

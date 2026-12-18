@@ -3,13 +3,14 @@
 Record every physical/emulator result here with the exact device, Android version and app version.
 Nothing is reported as working on a device until it appears in this log.
 
-## Status summary (updated 2026-12-17)
+## Status summary (updated 2026-12-18)
 
 | Milestone | Status | Checkpoint |
 |---|---|---|
 | P0-1 Skeleton, roles, EN/HI | ✅ Confirmed: automated checks + physical test on Phone A (Moto G57 Power, Android 17) | commit `0764ece`, branch `p0-1-skeleton-and-design` |
 | Design system v1 "Sunshine & Citrus" | ✅ Confirmed: automated checks + physical test on Phone A | commit `0764ece` |
-| P0-2 Charging monitor (app open only) | ✅ Automated, simulated and real-cable tests pass on Phone A | branch `p0-2-charging-monitor` (uncommitted) |
+| P0-2 Charging monitor (app open only) | ✅ Automated, simulated and real-cable tests pass on Phone A | commit `a08b927`, branch `p0-2-charging-monitor` |
+| P0-3 FGS, boot recovery, silent channel, permissions, checklist | ✅ Build, 56/56 unit tests, lint (0 errors), merged manifest, 14/14 integration tests on both API 35 AVD & physical Moto G57 Power (Android 17), plus live Android 17 FGS/UI/screen-off verification; ⏳ 30-min real-cable & physical-reboot checks pending | working tree on `p0-2-charging-monitor` |
 
 **Pending (explicitly not yet done; do not report as passed):**
 | Item | Applies to | Status |
@@ -43,6 +44,14 @@ Nothing is reported as working on a device until it appears in this log.
 | P0-1 | `com.dekhbhaal.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core (merged) | Signature-level, app-internal; used by `ContextCompat.registerReceiver` |
 | P0-1 | *(no other permissions)* | — | `WAKE_LOCK` is not present yet; it should appear with WorkManager/FCM and will be recorded then |
 | P0-2 | *(unchanged)* | — | Room adds no permissions; `dumpsys package` on Phone A still lists only the internal receiver permission |
+| P0-3 | `android.permission.FOREGROUND_SERVICE` | app | Required for foreground services on Android 9+ |
+| P0-3 | `android.permission.FOREGROUND_SERVICE_SPECIAL_USE` | app | Required for `foregroundServiceType="specialUse"` (Android 14+); provisional, Play approval not guaranteed |
+| P0-3 | `android.permission.RECEIVE_BOOT_COMPLETED` | app | Restart monitoring after unlock on reboot (`BootReceiver`) |
+| P0-3 | `android.permission.POST_NOTIFICATIONS` | app | Runtime permission on Android 13+ for Shed silent status notification visibility |
+| P0-3 | `android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | app | Optional user-initiated battery-exemption prompt; Play Store policy restricts this permission (`BatteryLife` lint warning) |
+| P0-3 | `com.dekhbhaal.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core (merged) | Signature-level, app-internal receiver permission |
+| P0-3 | `android.permission.DUMP` *(receiver protection attribute)* | androidx.profileinstaller (merged) | Protects `ProfileInstallReceiver` so only system `DUMP` callers can trigger profile actions |
+| P0-3 | *(no `WAKE_LOCK` or `c2dm.permission.RECEIVE` yet)* | — | WorkManager and Firebase are not added until P0-5/P0-6; verified absent in `merged_manifest` |
 
 ## Results
 
@@ -175,3 +184,29 @@ Total after both sessions: 11 incidents, none open, no duplicates.
 **Still pending for P0-2:** OPPO A79 5G (not needed for shed-only P0-2, but the app should be checked on it).
 
 **Silence:** ✅ tester confirmed no sound and no vibration during the real-cable sessions (2026-12-18).
+
+### P0-3 — Foreground service, boot recovery, silent channel, permissions, checklist (2026-12-18)
+
+> Note: Automated simulation tests (`BootReceiverTest`, `ChargingMonitorServiceTest` simulated screen-off) verify logic and in-process service contracts only; they do **not** replace physical reboot-after-unlock or 30-minute screen-off acceptance tests on Phone A.
+
+**Automated & Emulator (`gradlew assembleDebug testDebugUnitTest lintDebug connectedDebugAndroidTest`, JDK 19, 2026-12-18)**
+| Check | Scope & Result | Status |
+|---|---|---|
+| `assembleDebug` | Debug APK builds cleanly | ✅ Pass |
+| `testDebugUnitTest` | **56/56 pass** (0 failed, 0 skipped): `CoreTest` (4), `SettingsStoreTest` (2), `NoHardcodedUiTextTest` (1), `BootReceiverTest` (6: `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, disabled monitoring, invalid role, DataStore failure, `goAsync()` finish), `ChargingStateMachineTest` (26), `ShedServiceControllerTest` (8: invalid roles, repeated Start taps, Stop, start exceptions, race, reconcile, DataStore error), `ShedHomeViewModelTest` (3), `ShedSilenceTest` (1), `StringResourcesTest` (5) | ✅ Pass |
+| `lintDebug` | **0 errors, 8 warnings** (`BatteryLife` on `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `QueryPermissionsNeeded` on `resolveActivity`, `PluralsCandidate`, `UnusedResources` on `home_shed_not_set_up`, 4 `UseKtx` `Uri.parse` hints) | ✅ Pass (0 errors) |
+| `connectedDebugAndroidTest` on `shed` AVD (`sdk_gphone16k_x86_64`, **Android 15 / API 35**) | **14/14 pass**: `ShedStatusNotificationTest` (3: new channel silent/no-vibration, notification text updates, existing channel preserves user preferences), `ShedIncidentRepositoryTest` (6), `ChargingMonitorServiceTest` (5: SHED start→`ACTIVE`, direct CARETAKER start rejected→`START_FAILED(ROLE_NOT_SHED)`, role change to CARETAKER stops service, emulator `KEYCODE_SLEEP`/`WAKEUP` screen-off resilience, silent notification text) | ✅ Pass on API 35 AVD |
+| `connectedDebugAndroidTest` on **Phone A** (`moto g57 power`, serial `ZD222W4X7J`, **Android 17 / API 37**, patch `2026-10-01`) | **14/14 pass** (same 3 instrumentation suites on physical Android 17) | ✅ Pass on Phone A |
+| Merged-manifest check (`app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml`) | Verified 5 app permissions + `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (`androidx.core`) + `DUMP` on `ProfileInstallReceiver` (`androidx.profileinstaller`); no `WAKE_LOCK` or FCM permissions yet | ✅ Verified |
+
+**Physical checks on Phone A: Motorola Moto G57 Power (`moto g57 power`, serial `ZD222W4X7J`), Android 17 (API 37), security patch `2026-10-01`**
+| Check | Expected | Result / Status |
+|---|---|---|
+| Installed APK `dumpsys package` permissions | Matches merged manifest (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `RECEIVE_BOOT_COMPLETED`, `POST_NOTIFICATIONS` runtime, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`) | ✅ Verified on Phone A |
+| Tap **Start monitoring** with `POST_NOTIFICATIONS` denied | `ChargingMonitorService` starts with `types=0x40000000` (`specialUse`), `sound=null`, `vibrate=null`, `SILENT`; UI shows `"Monitoring"` while independent `"Status notification is off"` warning card stays visible | ✅ Verified on Phone A (`dumpsys activity services` + `uiautomator`) |
+| Grant `POST_NOTIFICATIONS` via runtime dialog | Warning card clears; `shed_monitoring_status` channel confirmed `mImportance=2`, `mSound=null`, `mVibrationEnabled=false`, `mShowBadge=false` | ✅ Verified on Phone A (`dumpsys notification`) |
+| Open **Shed setup checklist** screen | All items render cleanly without clipping | ✅ Verified on Phone A (`uiautomator`) |
+| App backgrounded (`KEYCODE_HOME`) + screen off (`KEYCODE_SLEEP`) + `dumpsys battery unplug` (7 s) → `reset` | Service stays active (`isForeground=true`), records `incident opened` + `charging resumed`, `2 saved locally` in UI, `0` audio tracks in `dumpsys audio` | ✅ Verified on Phone A (simulated battery; real cable pull still pending) |
+| Battery optimization **Skip** vs **Allow** | Live OS state (`Restricted — reduced reliability while on battery`) shown when not exempt; Allow/Skip interactive test pending | ⏳ Partial (`Restricted` state verified; Allow/Skip tap pending) |
+| **30-min real screen-off + real cable pull at max volume** | Service survives 30 min screen off; real cable pull records incident with **0 sound / 0 vibration** | ⏳ Pending (requires physical cable pull) |
+| **Physical reboot + unlock + real cable pull** | `BootReceiver` restarts `ChargingMonitorService` after unlock; unplug recorded silently | ⏳ Pending (requires physical device reboot) |

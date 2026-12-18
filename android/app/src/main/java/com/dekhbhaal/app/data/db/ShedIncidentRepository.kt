@@ -5,14 +5,47 @@ import com.dekhbhaal.app.shed.monitor.EventRecord
 import com.dekhbhaal.app.shed.monitor.MonitorEffect
 import com.dekhbhaal.app.shed.monitor.PersistedMonitorState
 import com.dekhbhaal.app.shed.monitor.PlugType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+data class ShedLocalTelemetry(
+    val lastPluggedIn: Boolean?,
+    val lastPlugType: PlugType,
+    val unresumedIncidentId: String?,
+    val pendingEventCount: Int,
+)
+
+interface ShedTelemetrySource {
+    fun observeTelemetry(): Flow<ShedLocalTelemetry>
+}
 
 /**
  * Local-first persistence for the shed monitor. Every write here happens before, and
  * independently of, any network attempt; P0-5 reads the PENDING outbox rows to upload them.
  */
-class ShedIncidentRepository(private val db: DekhBhaalDatabase) {
+class ShedIncidentRepository(private val db: DekhBhaalDatabase) : ShedTelemetrySource {
 
     private val dao = db.shedDao()
+
+    fun observeMonitorState(): Flow<MonitorStateEntity?> = dao.observeMonitorState()
+
+    fun observeUnresumedIncidentId(): Flow<String?> = dao.observeUnresumedIncidentId()
+
+    fun observePendingEventCount(): Flow<Int> = dao.observePendingEventCount()
+
+    override fun observeTelemetry(): Flow<ShedLocalTelemetry> =
+        kotlinx.coroutines.flow.combine(
+            dao.observeMonitorState(),
+            dao.observeUnresumedIncidentId(),
+            dao.observePendingEventCount(),
+        ) { state, unresumedId, pendingCount ->
+            ShedLocalTelemetry(
+                lastPluggedIn = state?.lastPluggedIn,
+                lastPlugType = state?.lastPlugType?.let(::plugTypeOf) ?: PlugType.UNKNOWN,
+                unresumedIncidentId = unresumedId,
+                pendingEventCount = pendingCount,
+            )
+        }
 
     suspend fun loadState(): PersistedMonitorState {
         val state = dao.monitorState()

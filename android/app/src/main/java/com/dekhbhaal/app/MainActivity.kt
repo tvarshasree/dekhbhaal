@@ -1,7 +1,7 @@
 package com.dekhbhaal.app
 
-import android.os.Bundle
 import android.graphics.Color
+import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,7 +22,7 @@ class MainActivity : AppCompatActivity() {
         val container = (application as DekhBhaalApp).container
         setContent {
             DekhBhaalTheme {
-                DekhBhaalNavHost(settingsStore = container.settingsStore, chargingMonitor = container.chargingMonitor)
+                DekhBhaalNavHost(container = container)
             }
         }
     }

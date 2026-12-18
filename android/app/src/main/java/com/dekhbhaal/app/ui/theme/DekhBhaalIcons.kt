@@ -139,4 +139,35 @@ object DekhBhaalIcons {
         moveTo(19.5f, 12f); horizontalLineTo(4.5f)
         moveTo(10.5f, 6f); lineTo(4.5f, 12f); lineTo(10.5f, 18f)
     }
+
+    /** Checkmark: all good / completed item. */
+    val Check = lineIcon("Check") {
+        moveTo(4.5f, 12.5f); lineTo(9.5f, 17.5f); lineTo(19.5f, 6.5f)
+    }
+
+    /** Battery: battery-optimization status. */
+    val Battery = lineIcon("Battery") {
+        moveTo(5f, 7.5f); horizontalLineTo(17.5f); verticalLineTo(16.5f); horizontalLineTo(5f); close()
+        moveTo(19.5f, 10f); verticalLineTo(14f)
+        moveTo(8.5f, 10.5f); verticalLineTo(13.5f)
+        moveTo(12f, 10.5f); verticalLineTo(13.5f)
+    }
+
+    /** Checklist: setup guide. */
+    val Checklist = lineIcon("Checklist") {
+        moveTo(9.5f, 7f); horizontalLineTo(19.5f)
+        moveTo(9.5f, 12f); horizontalLineTo(19.5f)
+        moveTo(9.5f, 17f); horizontalLineTo(19.5f)
+        dot(5f, 7f)
+        dot(5f, 12f)
+        dot(5f, 17f)
+    }
+
+    /** Lock / unlock reminder after reboot. */
+    val Lock = lineIcon("Lock") {
+        moveTo(6f, 11f); horizontalLineTo(18f); verticalLineTo(20f); horizontalLineTo(6f); close()
+        moveTo(8.5f, 11f); verticalLineTo(7.5f)
+        arcTo(3.5f, 3.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 15.5f, y1 = 7.5f)
+        verticalLineTo(11f)
+    }
 }

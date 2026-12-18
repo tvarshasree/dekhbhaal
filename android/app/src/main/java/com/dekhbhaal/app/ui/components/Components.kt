@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
@@ -163,6 +164,34 @@ fun BigButton(
             .graphicsLayer { scaleX = scale; scaleY = scale },
     ) {
         Text(text = text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+    }
+}
+
+/** Secondary outlined action button, full width, at least 64 dp tall. */
+@Composable
+fun SecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val source = remember { MutableInteractionSource() }
+    val scale = pressScaleOf(source)
+    OutlinedButton(
+        onClick = onClick,
+        interactionSource = source,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = MinTouchTarget)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -401,6 +430,48 @@ fun NoteCard(
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(message, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** A toned card with one primary and optional secondary action (e.g., permission or battery prompt). */
+@Composable
+fun ActionCard(
+    title: String,
+    message: String,
+    tone: StatusTone,
+    icon: ImageVector,
+    primaryLabel: String,
+    onPrimaryClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    secondaryLabel: String? = null,
+    onSecondaryClick: (() -> Unit)? = null,
+) {
+    val (container, content, iconTint) = animatedTone(tone)
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = container,
+        contentColor = content,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                verticalAlignment = Alignment.Top,
+            ) {
+                IconBadge(icon = icon, container = MaterialTheme.colorScheme.surfaceContainerLowest, tint = iconTint)
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            BigButton(text = primaryLabel, onClick = onPrimaryClick)
+            if (secondaryLabel != null && onSecondaryClick != null) {
+                SecondaryButton(text = secondaryLabel, onClick = onSecondaryClick)
             }
         }
     }

@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShedDao {
@@ -15,6 +16,19 @@ interface ShedDao {
             "ORDER BY opened_at_ms DESC LIMIT 1",
     )
     suspend fun openIncidentId(): String?
+
+    @Query(
+        "SELECT incident_id FROM shed_incidents " +
+            "WHERE charging_resumed_at_ms IS NULL AND resolved_at_ms IS NULL " +
+            "ORDER BY opened_at_ms DESC LIMIT 1",
+    )
+    fun observeUnresumedIncidentId(): Flow<String?>
+
+    @Query("SELECT * FROM monitor_state WHERE id = 0")
+    fun observeMonitorState(): Flow<MonitorStateEntity?>
+
+    @Query("SELECT COUNT(*) FROM events WHERE sync_state = 'PENDING'")
+    fun observePendingEventCount(): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertIncident(incident: ShedIncidentEntity)

@@ -30,6 +30,60 @@
     <string name="home_shed_silent_title">This phone stays silent</string>
     <string name="home_shed_silent_message">This phone does not ring. Alerts ring on the caretaker\'s phone.</string>
 
+    <!-- Shed monitoring, permissions, battery & checklist (P0-3) -->
+    <string name="shed_notif_channel_name">Shed monitoring status</string>
+    <string name="shed_notif_channel_description">Silent ongoing notification showing that this phone is watching its charger.</string>
+    <string name="action_start_monitoring">Start monitoring</string>
+    <string name="action_retry_monitoring">Try monitoring again</string>
+    <string name="action_stop_monitoring">Stop monitoring</string>
+    <string name="action_open_notification_settings">Notification settings</string>
+    <string name="action_allow_notifications">Turn on notifications</string>
+    <string name="action_allow_battery_unrestricted">Allow unrestricted battery</string>
+    <string name="action_skip">Skip for now</string>
+    <string name="action_open_checklist">Shed setup checklist</string>
+
+    <string name="shed_hero_monitoring_message">Watching charger connection in the background. Local events are saved even without internet.</string>
+    <string name="shed_hero_interrupted_message">Charger disconnected. Saved on this phone. Waiting for internet sync in a later update.</string>
+    <string name="shed_hero_starting_title">Starting monitoring…</string>
+    <string name="shed_hero_starting_message">Confirming background monitoring service.</string>
+    <string name="shed_hero_stopped_title">Monitoring is off</string>
+    <string name="shed_hero_stopped_message">Tap Start monitoring so this phone keeps watching the charger even when the screen is off.</string>
+    <string name="shed_hero_failed_fgs_blocked">Android blocked background startup. Tap Try monitoring again while the app is open.</string>
+    <string name="shed_hero_failed_permission">Phone permission blocked monitoring startup. Check app permissions and try again.</string>
+    <string name="shed_hero_failed_general">Monitoring could not start. Tap Try monitoring again.</string>
+
+    <string name="shed_status_charging_plugged">Charger connected</string>
+    <string name="shed_status_charging_unplugged">Unplugged — possible interruption</string>
+    <string name="shed_status_charging_waiting">Waiting for first reading</string>
+    <string name="shed_status_label_pending_events">Saved events waiting</string>
+    <string name="shed_status_pending_events_count">%1$d saved locally</string>
+    <string name="shed_status_label_battery_opt">Battery saving</string>
+    <string name="shed_status_battery_exempt">Unrestricted (helps reliability)</string>
+    <string name="shed_status_battery_reduced">Restricted — reduced reliability while on battery</string>
+
+    <string name="shed_notif_off_title">Status notification is off</string>
+    <string name="shed_notif_off_message">Monitoring still watches charging and saves events, but the status notification may not appear in the notification drawer.</string>
+    <string name="shed_battery_prompt_title">Keep monitoring reliable</string>
+    <string name="shed_battery_prompt_message">Battery saving can delay or stop monitoring when the screen is off. Allowing unrestricted battery helps, though Android limits can still stop apps.</string>
+    <string name="shed_battery_request_unavailable">Battery settings could not be opened automatically. You can allow unrestricted battery in Android Settings.</string>
+
+    <string name="checklist_title">Shed setup checklist</string>
+    <string name="checklist_intro">Check these items on the phone you leave inside the shed.</string>
+    <string name="checklist_charger_title">1. Plug into the monitored outlet</string>
+    <string name="checklist_charger_body">Use a firm cable and keep the charger switched on in the shed.</string>
+    <string name="checklist_reboot_title">2. Reboot and lock-screen rule</string>
+    <string name="checklist_reboot_body">After a phone restart, monitoring resumes only after you unlock the screen. For a dedicated shed phone, avoid a lock PIN or unlock it after every reboot.</string>
+    <string name="checklist_silent_title">3. Sound stays off on this phone</string>
+    <string name="checklist_silent_body">This phone never rings or vibrates for alerts, even when volume is at maximum.</string>
+    <string name="checklist_battery_title">4. Battery optimization (optional)</string>
+    <string name="checklist_battery_body_exempt">Unrestricted battery is currently allowed. This improves reliability, though Android or OEM rules can still stop background apps.</string>
+    <string name="checklist_battery_body_restricted">Reduced reliability: battery optimization is on and may delay monitoring. Allowing unrestricted battery is optional and user-initiated.</string>
+    <string name="checklist_notifications_title">5. Notification drawer visibility</string>
+    <string name="checklist_notifications_on">Notifications are allowed. You can see the silent monitoring status in the drawer.</string>
+    <string name="checklist_notifications_off">Notifications are off. Monitoring still records events locally, but you will not see it in the notification drawer.</string>
+    <string name="checklist_oem_title">6. Motorola / OPPO background settings</string>
+    <string name="checklist_oem_body">If your phone has an Auto-start or Background app management setting, allow DekhBhaal to run in the background.</string>
+
     <!-- Caretaker home -->
     <string name="home_caretaker_title">Caretaker phone</string>
     <string name="home_caretaker_not_joined_title">Not joined to a shed</string>
