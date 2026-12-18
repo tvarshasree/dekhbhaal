@@ -8,7 +8,7 @@
 ## 1. Conventions
 - **Auth:** `Authorization: Bearer <deviceToken>` on all routes except `POST /setup/shed` and `POST /caretakers/join`.
 - **Request ID:** every response includes the `x-request-id` header; error bodies repeat it.
-- **Idempotency:** writes from phones carry client-generated IDs (`eventId`, `incidentId`, `clientActionId`). Retrying with the same ID returns the original outcome, never a duplicate. Natural-key-less creates (`setup/shed`, `caretakers/join`, `pairing-code`) are *not* idempotent; see the retry rules in §4.
+- **Idempotency:** writes from phones carry client-generated IDs (`eventId`, `incidentId`, `clientActionId`, `Idempotency-Key` on `setup/shed`, `refreshOpId` on `devices/refresh`). Retrying with the same ID returns the original outcome, never a duplicate. `pairing-code` and `caretakers/join` are not idempotent on retry after a lost response; see §4.2–4.3.
 - **Versioning:** breaking changes go to `/v2`; new optional fields may appear at any time, and clients must ignore unknown fields.
 - **Payload limits:** 64 KB per request; `events/batch` ≤ 50 events.
 
@@ -42,9 +42,11 @@ Retry-After: (only on 429/503)
 | 403 | `NOT_A_MEMBER` | no | Resource belongs to another shed |
 | 404 | `NOT_FOUND` | no | Unknown shed/incident/device |
 | 409 | `PAIRING_CODE_USED` | no | Ask the owner for a new code |
+| 409 | `SETUP_ALREADY_COMPLETED` | no | Setup already exists for this key without valid recovery proof; re-run setup with a new key if needed |
 | 409 | `INCIDENT_RESOLVED` | no | Action on a resolved incident: local state adopts `RESOLVED` |
 | 409 | `CONFLICT` | yes (once) | Concurrent update lost after server retries; retry once |
 | 410 | `PAIRING_CODE_EXPIRED` | no | Ask for a new code |
+| 410 | `SETUP_RECOVERY_EXPIRED` | no | 24 h setup recovery window expired; start a fresh setup |
 | 410 | `CURSOR_EXPIRED` | no | Full resync (§5.2) |
 | 413 | `PAYLOAD_TOO_LARGE` | no | Split the batch |
 | 429 | `RATE_LIMITED` | yes | Wait for `Retry-After` |
@@ -57,24 +59,24 @@ An acknowledgement on an already-acknowledged incident is **not an error**: it r
 
 ## 3. Endpoints
 
-Roles: **SO** = shed owner's shed device, **CT** = caretaker device of the same shed (**P** primary / **B** backup), **any** = any authenticated member of the shed, **none** = unauthenticated.
+Roles: **SO** = `SHED_OWNER` (owner user privilege), **SD** = `SHED_DEVICE` (registered active shed monitoring device; the device created by `setup/shed` holds both `SO` and `SD`, enforced separately), **CT** = caretaker device of the same shed (**P** primary / **B** backup), **any** = any authenticated member of the shed, **none** = unauthenticated.
 
 | # | Method & path | Roles | Purpose |
 |---|---|---|---|
-| 1 | `POST /setup/shed` | none | Create farm, shed, owner user and shed device; returns `deviceToken` |
+| 1 | `POST /setup/shed` | none | Idempotent setup (`Idempotency-Key` + `recoverySecret`); creates farm, shed, owner user (`SO`) and shed device (`SD`); returns `deviceToken` |
 | 2 | `POST /sheds/{shedId}/pairing-code` | SO | Create a single-use code for rank PRIMARY/BACKUP(+order) |
 | 3 | `POST /caretakers/join` | none (rate-limited) | Redeem a code; create user + device; returns `deviceToken` |
 | 4 | `GET /users/me` · `PATCH /users/me` | any | Profile (name) |
 | 5 | `GET /users/me/preferences` · `PATCH /users/me/preferences` | any | Language and general preferences |
 | 6 | `POST /devices/register-token` | CT | Register/replace the FCM token |
-| 7 | `POST /devices/refresh` | any | Rotate the bearer token (§4.3) |
+| 7 | `POST /devices/refresh` | any | Concurrency-safe, idempotent token rotation (`refreshOpId`, §4.3) |
 | 8 | `DELETE /devices/{deviceId}` | self, or SO for caretakers of the shed | Revoke a device |
 | 9 | `PATCH /caretakers/{caretakerId}/preferences` | that CT | Notification preferences (sound/vibration; SMS/email rejected as `VALIDATION_FAILED` "not available") |
 | 10 | `GET /sheds/{shedId}/caretakers` | any | List caretakers with rank, order, `notificationsEnabled` |
 | 11 | `PATCH /sheds/{shedId}/caretakers/{caretakerId}` | SO | Change rank / backup order (affects future incidents only) |
 | 12 | `GET /sheds/{shedId}/alert-policy` · `PATCH …` | any (read) · SO (write) | `ackTimeoutMin`, `repeatIntervalMin`, `maxAttempts`, `stopEscalationOnChargingResumed` |
-| 13 | `POST /sheds/{shedId}/events/batch` | SO | Upload pending events (idempotent per `eventId`) |
-| 14 | `POST /sheds/{shedId}/heartbeat` | SO | Liveness + monitoring state |
+| 13 | `POST /sheds/{shedId}/events/batch` | SD | Upload pending events (permanent `eventId` idempotency) |
+| 14 | `POST /sheds/{shedId}/heartbeat` | SD | Liveness + monitoring state |
 | 15 | `GET /sheds/{shedId}/status` | any | `lastHeartbeatAt`, `monitoringState`, open incident summary |
 | 16 | `GET /sheds/{shedId}/sync` | any | Change-log sync (§5.1) |
 | 17 | `GET /sheds/{shedId}/incidents` | any | History, paged (§5.3) |
@@ -82,7 +84,7 @@ Roles: **SO** = shed owner's shed device, **CT** = caretaker device of the same 
 | 19 | `GET /incidents/{incidentId}/attempts` | any | Notification attempts, paged |
 | 20 | `POST /incidents/{incidentId}/acknowledge` | CT | Idempotent acknowledgement |
 | 21 | `POST /incidents/{incidentId}/actions` | CT | Response action; the first one also acknowledges |
-| 22 | `POST /incidents/{incidentId}/resolve` | CT, SO | Close the incident (sets ack if missing) |
+| 22 | `POST /incidents/{incidentId}/resolve` | CT, SO/SD | Close the incident (sets ack if missing) |
 | 23 | `POST /sheds/{shedId}/test-alert` | any | Test push to one or all caretakers (no escalation, no incident) |
 
 Out of MVP (return `404` until built): temperature, SMS/email channels.
@@ -92,10 +94,13 @@ Out of MVP (return `404` until built): temperature, SMS/email channels.
 **1. Setup shed**
 ```json
 POST /v1/setup/shed
+Idempotency-Key: <client-uuid>
 { "farmName": "Sharma Farm", "shedName": "Shed 1", "ownerName": "Ramesh",
-  "language": "hi", "appVersion": "0.1.0" }
-→ 201 { "farmId": "f-…", "shedId": "s-…", "userId": "u-…", "deviceId": "d-…",
-        "deviceToken": "…(shown once)…", "tokenExpiresAt": "…", "alertPolicy": { … } }
+  "language": "hi", "appVersion": "0.1.0", "recoverySecret": "<32-byte-secret>" }
+→ 201 (or 200 on valid recovery) {
+  "farmId": "f-…", "shedId": "s-…", "userId": "u-…", "deviceId": "d-…",
+  "deviceToken": "…(shown once)…", "tokenExpiresAt": "…", "alertPolicy": { … }
+}
 ```
 
 **2. Pairing code**
@@ -125,7 +130,7 @@ POST /v1/sheds/s-1/events/batch
 → 200 { "results": [ { "eventId": "e-6f1c…", "status": "accepted",
                        "incident": { "incidentId": "i-91ab…", "state": "ALERT_PENDING" } } ] }
 ```
-Per-event `status`: `accepted` | `duplicate` (already stored; treat as synced) | `rejected` (+ `error.code`; don't retry that event). The batch is `200` even when individual events are rejected. Allowed `type`s: `POSSIBLE_POWER_INTERRUPTION`, `CHARGING_RESUMED`, `MONITORING_STARTED`, `MONITORING_STOPPED`.
+Per-event `status`: `accepted` | `duplicate` (already stored; treat as synced) | `rejected` (+ `error.code`; retain locally for diagnostics, don't retry). The batch is `200` when every event reaches `accepted`, `duplicate`, or `rejected`; transient `409 CONFLICT` / `503` halts uncommitted events so the client retries only uncommitted `PENDING` events. Allowed `type`s: `POSSIBLE_POWER_INTERRUPTION`, `CHARGING_RESUMED`, `MONITORING_STARTED`, `MONITORING_STOPPED`. Out-of-order `CHARGING_RESUMED` creates a placeholder incident in state `AWAITING_INTERRUPTION` (not alerted/escalated) until `POSSIBLE_POWER_INTERRUPTION` arrives.
 
 **20/21. Acknowledge / action**
 ```json
@@ -162,20 +167,29 @@ The result is visible via `GET /incidents/{testId}/attempts`, and the app shows 
 | No network | Work waits on `NetworkType.CONNECTED`; the event stays `PENDING` and the offline banner shows |
 | Timeout, DNS/TLS error, 500, 502, 503, 504 | Exponential backoff, 30 s initial, ×2, with WorkManager's jitter, capped by WorkManager (5 h). An immediate attempt also runs when connectivity returns |
 | 429 | Wait at least `Retry-After`, then continue the backoff |
-| 409 `CONFLICT` | Retry once immediately |
+| 409 `CONFLICT` / 503 `DEPENDENCY_UNAVAILABLE` | Retry uncommitted `PENDING` events with backoff (committed events return `duplicate`) |
 | 401 `TOKEN_ROTATED` within grace | Use the newest stored token and retry once |
 | 401 `TOKEN_EXPIRED` / `TOKEN_REVOKED` / `UNAUTHENTICATED` | Stop syncing; keep local data; re-join screen |
-| 400, 403, 404, 410 (except `CURSOR_EXPIRED`), 413 | Don't retry the item: mark it `REJECTED` with the code; surface it in diagnostics |
+| 400, 403, 404, 410 (except `CURSOR_EXPIRED`), 413 | Don't retry the item: mark it `REJECTED` with the code; retain for diagnostics |
 | 410 `CURSOR_EXPIRED` | Full resync |
-| Batch upload | Retries only the events not yet `accepted`/`duplicate` |
+| Batch upload | `accepted`/`duplicate` → remove from pending outbox (`SYNCED`); `rejected` → mark `REJECTED` (no infinite retry); `409`/`503`/timeout → retry uncommitted events with same `eventId`s |
 
-Ordering: the shed uploads the oldest events first. The server tolerates out-of-order `CHARGING_RESUMED`: if it arrives before the interruption event, a placeholder incident is created and marked resumed.
+Ordering: the shed uploads the oldest events first (`occurredAt` defines event chronology; server `receivedAt` is stored for audit). Out-of-order `CHARGING_RESUMED` before `POSSIBLE_POWER_INTERRUPTION` creates an `AWAITING_INTERRUPTION` placeholder incident (never auto-resolved or escalated), which reconciles when the interruption arrives without reverting any acknowledgement or resolution.
 
-### 4.2 Non-idempotent creates
-`setup/shed`, `caretakers/join` and `pairing-code` aren't safely retryable after a lost response, because tokens can't be re-issued from a hash. The app retries **only** when the request definitely didn't reach the server (connection failure before send). Otherwise it shows "Please check setup status and try again", and the owner issues a new code. This is acceptable for the demo; a stored idempotency key is a future improvement.
+### 4.2 Setup idempotency and lost-response recovery
+- Before sending `POST /v1/setup/shed`, the Android client persists `(Idempotency-Key, recoverySecret)` locally in `SettingsStore` and **wipes `recoverySecret` immediately** after `deviceToken` is saved. If the app crashes after receiving the token but before saving it, relaunching retries with the stored `(Idempotency-Key, recoverySecret)`.
+- Server stores `SetupIdempotency` (`setupKey = sha256(Idempotency-Key)`, `recoverySecretHash = sha256(recoverySecret)`, `recoveryExpiresAtEpoch = +24 h`, retained 90 days so late replays never create duplicate sheds, **zero plaintext tokens**).
+- Replays with `Idempotency-Key` alone (missing or mismatched `recoverySecret`) return `409 SETUP_ALREADY_COMPLETED` (locked after 5 failed secret checks via `failedRecoveryAttempts`).
+- Valid recovery within 24 h (constant-time `recoverySecretHash` match, `recoverySuccessCount < 5`) atomically rotates `Devices.currentTokenHash` to a new `deviceToken` and returns `200`; past 24 h returns `410 SETUP_RECOVERY_EXPIRED`.
+- `caretakers/join` and `pairing-code` remain non-idempotent on lost responses (retry only on pre-send connection failure).
 
 ### 4.3 Token refresh and rotation
-`POST /devices/refresh` → `200 { "deviceToken": "…new…", "tokenExpiresAt": "…" }`. The old token stays valid for 5 min (grace). A refresh retried with the old token during the grace period issues another new token and invalidates the previous new one, so the client always ends up with exactly one valid token. The client stores the new token before discarding the old.
+`POST /devices/refresh` `{ "refreshOpId": "<client-uuid>" }` → `200 { "deviceToken": "…new…", "tokenExpiresAt": "…" }`.
+- Conditional `UpdateItem` on `Devices(deviceId)` checks `attribute_not_exists(revokedAt) AND tokenExpiresAt > :now AND tokenVersion = :v`.
+- **Called with `currentTokenHash`:** moves `currentTokenHash → previousTokenHash`, sets `previousTokenValidUntil = now + 5 min`, stores `lastRefreshOpId = refreshOpId`, writes new `currentTokenHash`, increments `tokenVersion`.
+- **Simultaneous refresh calls:** serialized on `tokenVersion`; a concurrent call with a different `refreshOpId` using the now-old `previousTokenHash` is rejected (`409 CONFLICT` / `401 TOKEN_ROTATED`) so it can never invalidate the token already returned to the winning caller.
+- **Retry of a lost refresh response:** retrying the **same `refreshOpId`** with `previousTokenHash` within the 5-minute grace window atomically rotates `currentTokenHash` to a fresh token **without extending the original `previousTokenValidUntil` deadline**.
+- **Revocation:** overrides both `currentTokenHash` and `previousTokenHash` immediately in `Devices` (subject to the 60 s authorizer cache). Client stores the new token before discarding the old.
 
 ### 4.4 Server-side
 - DynamoDB transaction conflicts (`TransactionCanceled` on `syncSeq`): up to 5 retries with jitter, then `409 CONFLICT`.
@@ -207,22 +221,24 @@ Ordering: the shed uploads the oldest events first. The server tolerates out-of-
 
 ### 5.2 First sync and resync
 - No cursor → `200 { "snapshot": [ up to 50 most recent incidents ], "nextCursor": "<current syncSeq>", "hasMore": false }`.
-- Cursor older than the 30-day change retention → `410 CURSOR_EXPIRED` → the client calls without a cursor and replaces its incident cache (local unsent responses are preserved and re-uploaded).
+- Cursor older than the 30-day retained sequence history (missing `cursor.seq + 1` **or** `firstItem.expiresAtEpoch <= nowEpoch`, independent of async DynamoDB TTL deletion timing) → `410 CURSOR_EXPIRED` → the client calls without a cursor and replaces its incident cache (local unsent responses are preserved and re-uploaded).
 
 ### 5.3 History lists
-`GET /sheds/{shedId}/incidents?limit=20&pageToken=<opaque>` queries `shedId-openedAt-index` descending. `pageToken` wraps DynamoDB's `LastEvaluatedKey` (which includes the `incidentId` tiebreaker), so pages are stable even with equal `openedAt`. The token is opaque, validated for the caller's shed, and expires after 24 h. `GET /incidents/{id}/attempts` pages the same way on `attemptId`.
+`GET /sheds/{shedId}/incidents?limit=20&pageToken=<opaque>` queries `shedId-openedAt-index` descending. `pageToken` wraps DynamoDB's `LastEvaluatedKey` (`{ v, shedId, lek, exp }`, 24 h TTL) **HMAC-SHA256 signed** and validated against the caller's shed, so pages are stable and tamper-resistant even with equal `openedAt`. `GET /incidents/{id}/attempts` pages the same way on `attemptId`.
 
 ---
 
 ## 6. Authorization matrix (summary)
-| Route group | SO (shed device) | CT primary | CT backup | Other shed | Revoked/expired |
-|---|---|---|---|---|---|
-| events/batch, heartbeat | ✅ | 403 | 403 | 403 | 401 |
-| pairing-code, alert-policy PATCH, caretaker rank PATCH | ✅ | 403 | 403 | 403 | 401 |
-| acknowledge, actions | 403 | ✅ | ✅ | 403 | 401 |
-| resolve | ✅ | ✅ | ✅ | 403 | 401 |
-| sync, incidents, status, caretakers list, test-alert | ✅ | ✅ | ✅ | 403 | 401 |
-| register-token, caretaker preferences | 403 | ✅ (self) | ✅ (self) | 403 | 401 |
-| devices DELETE | ✅ (self + caretakers) | ✅ (self) | ✅ (self) | 403 | 401 |
+| Route group | SO (`SHED_OWNER`) | SD (`SHED_DEVICE`) | CT primary | CT backup | Other shed | Revoked/expired |
+|---|---|---|---|---|---|---|
+| events/batch, heartbeat | 403 (if not SD) | ✅ | 403 | 403 | 403 | 401 |
+| pairing-code, alert-policy PATCH, caretaker rank PATCH | ✅ | 403 (if not SO) | 403 | 403 | 403 | 401 |
+| acknowledge, actions | 403 | 403 | ✅ | ✅ | 403 | 401 |
+| resolve | ✅ | ✅ | ✅ | ✅ | 403 | 401 |
+| sync, incidents, status, caretakers list, test-alert | ✅ | ✅ | ✅ | ✅ | 403 | 401 |
+| register-token, caretaker preferences | 403 | 403 | ✅ (self) | ✅ (self) | 403 | 401 |
+| devices DELETE | ✅ (self + caretakers) | ✅ (self) | ✅ (self) | ✅ (self) | 403 | 401 |
+
+*(Note: `POST /setup/shed` creates a shed device registered as both `SHED_OWNER` and active `SHED_DEVICE`; non-owner `SHED_DEVICE`s cannot manage pairing/policy, and non-device `SHED_OWNER`s cannot upload shed events.)*
 
 Each cell is covered by an automated test (IMPLEMENTATION_PLAN, P1-6).

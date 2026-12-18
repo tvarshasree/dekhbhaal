@@ -131,12 +131,12 @@ One primary action per screen, ≥56 dp targets, large text, short sentences (su
 
 | Platform rule | Applies from | Our handling |
 |---|---|---|
-| FGS must declare a type; `specialUse` requires `FOREGROUND_SERVICE_SPECIAL_USE` and a `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` property | Android 14 (API 34) | `foregroundServiceType="specialUse"`, subtype `charging_state_monitoring`; `ServiceCompat.startForeground(…, FOREGROUND_SERVICE_TYPE_SPECIAL_USE)` |
+| FGS must declare a type; `specialUse` requires `FOREGROUND_SERVICE_SPECIAL_USE` and a `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` property | Android 14 (API 34) | **Provisional** `foregroundServiceType="specialUse"`, subtype describing continuous charging-connection monitoring on a dedicated shed phone; `ServiceCompat.startForeground(…, FOREGROUND_SERVICE_TYPE_SPECIAL_USE)`; handle `ForegroundServiceStartNotAllowedException`, `ForegroundServiceTypeException`, and `SecurityException` explicitly. **Google Play approval for `specialUse` is not guaranteed.** |
 | Background FGS starts blocked except listed exemptions | Android 12 (API 31) | Start only from a user tap (foreground) or from `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` (exempt); catch `ForegroundServiceStartNotAllowedException` and show "Monitoring unavailable — open the app" |
 | `BOOT_COMPLETED` may not start `dataSync`, `camera`, `mediaPlayback`, `phoneCall`, `mediaProjection`, `microphone` FGS | Android 15 (API 35) | `specialUse` is not on the list → allowed. Verified on the Moto (Android 16) and the API 35 emulator |
 | `dataSync` FGS limited to 6 h per day | Android 15 | Not used (this is why `dataSync` was rejected) |
 | Users can dismiss FGS notifications; Task Manager can stop the app | Android 13/14 | Monitoring continues after dismissal; a stop via Task Manager surfaces through heartbeat → "Monitoring unavailable" |
-| `BOOT_COMPLETED` arrives only after the first unlock (direct boot) | Android 7+ | **Limitation:** after a reboot, monitoring resumes only once the shed phone is unlocked. The checklist recommends no secure lock screen on the dedicated shed phone, or unlocking after reboot. Direct-boot-aware storage is deferred. |
+| `BOOT_COMPLETED` arrives only after the first unlock (direct boot) | Android 7+ | **Limitation:** after a reboot, monitoring resumes only once the shed phone is unlocked. The checklist recommends no secure lock screen on the dedicated shed phone, or unlocking after reboot. Direct-boot-aware storage is deferred. **Force-stop limitation:** if the user Force Stops the app in Settings, Android places the package in the `stopped` state and delivers neither `BOOT_COMPLETED` nor `MY_PACKAGE_REPLACED` until the user manually opens the app again. |
 | `POST_NOTIFICATIONS` runtime permission | Android 13 | The FGS still runs if denied, but its status notification is hidden → warning in app (§7) |
 | Android 16 (API 36) | Android 16 | No known change affecting `specialUse` FGS or power broadcasts at the time of writing; confirmed by physical test on the Moto, recorded in `DEVICE_TEST_LOG.md` |
 | Android 17 | Android 17 | Checked on an emulator against the release behaviour-changes list before the demo; results recorded, nothing assumed |
@@ -212,13 +212,14 @@ Only declare what our code needs; **verify the merged manifest** (Android Studio
 
 | Table | PK / SK | Indexes / TTL | Attributes |
 |---|---|---|---|
-| `Sheds` | `shedId` | — | `farmName`, `shedName`, `ownerUserId`, `alertPolicy` {`ackTimeoutMin`, `repeatIntervalMin`, `maxAttempts`, `stopEscalationOnChargingResumed`}, `syncSeq` (Number), `lastHeartbeatAt`, `monitoringState`, `openIncidentId` |
+| `Sheds` | `shedId` | — | `farmName`, `shedName`, `ownerUserId`, `activeShedDeviceId`, `alertPolicy` {`ackTimeoutMin`, `repeatIntervalMin`, `maxAttempts`, `stopEscalationOnChargingResumed`}, `syncSeq` (Number), `version` (Number), `activeCodes` (≤ 3 `{code, expiresAtEpoch}`), `lastHeartbeatAt`, `monitoringState`, `openIncidentId` |
+| `SetupIdempotency` | `setupKey` (`sha256(Idempotency-Key)`) | TTL `expiresAtEpoch` (90 days, so late replays after 24 h never re-create sheds) | `farmId`, `shedId`, `userId`, `deviceId`, `recoverySecretHash`, `recoveryExpiresAtEpoch` (+24 h), `recoverySuccessCount` (max 5), `failedRecoveryAttempts` (max 5 lockout), `createdAt` *(zero plaintext tokens)* |
 | `Users` | `userId` | GSI `shedId-index` | `shedId`, `name`, `role` (SHED_OWNER/CARETAKER), `caretakerRank` (PRIMARY/BACKUP), `backupOrder`, `language`, `notificationPrefs`, `notificationsEnabled` |
-| `Devices` | `deviceId` | GSI `tokenHash-index` | `userId`, `shedId`, `role`, `tokenHash`, `tokenExpiresAt`, `previousTokenHash`, `previousTokenValidUntil`, `revokedAt`, `revokedReason`, `fcmToken`, `fcmTokenInvalidAt`, `lastSeenAt`, `appVersion` |
-| `PairingCodes` | `code` | TTL `expiresAtEpoch` | `shedId`, `rank`, `backupOrder`, `createdBy`, `usedAt`, `usedByUserId` |
+| `Devices` | `deviceId` | GSIs `currentTokenHash-index`, `previousTokenHash-index` | `userId`, `shedId`, `role` (SHED_DEVICE/CARETAKER), `currentTokenHash`, `tokenExpiresAt`, `previousTokenHash`, `previousTokenValidUntil`, `tokenVersion` (Number), `lastRefreshOpId`, `revokedAt`, `revokedReason`, `fcmToken`, `fcmTokenInvalidAt`, `lastSeenAt`, `appVersion` |
+| `PairingCodes` | `code` | TTL `expiresAtEpoch` (15 min) | `shedId`, `rank`, `backupOrder`, `expiresAtEpoch` (checked explicitly on read), `createdByUserId`, `usedAt`, `usedByUserId` |
 | `RateLimits` | `key` (e.g. `join#ip#<hash>`) | TTL `expiresAtEpoch` | `count`, `windowStart` |
-| `Events` | `eventId` | GSI `incidentId-index` | `shedId`, `incidentId`, `type`, device timing fields, `receivedAt` |
-| `Incidents` | `incidentId` | GSI `shedId-openedAt-index`; sparse GSI `alertPending-index` (`alertPending` present only in `ALERT_PENDING`); sparse GSI `stepDue-index` (PK `dueBucket`="DUE", SK `nextStepDueAt`, present only while a step is pending) | Bounded fields only: `shedId`, `shedName` (frozen), `state`, `version`, `openedAt`, `chargingResumedAt`, `ackAt`, `ackBy`, `ackActionType`, `resolvedAt`, `resolvedBy`, `alertPlan` (frozen at creation, ≤ ~2 KB), `nextStepIndex`, `nextStepDueAt`, `planExhaustedAt`, `lastAttemptOutcome`, `acceptedCount`, `failedCount`, `syncSeq`, `updatedAt`. **Stream: NEW_IMAGE** |
+| `Events` | `eventId` | GSI `incidentId-index` | `shedId`, `incidentId`, `type`, device timing fields (`occurredAt` for chronology), `receivedAt` (server audit time) |
+| `Incidents` | `incidentId` | GSI `shedId-openedAt-index`; sparse GSI `alertPending-index` (`alertPending` present **only** in `ALERT_PENDING`, never `AWAITING_INTERRUPTION`); sparse GSI `stepDue-index` (PK `dueBucket`="DUE", SK `nextStepDueAt`, present only while a step is pending) | Bounded fields only: `shedId`, `shedName` (frozen), `state`, `placeholder` (BOOL), `version`, `openedAt`, `chargingResumedAt`, `resumedEventId`, `interruptionEventId`, `ackAt`, `ackBy`, `ackActionType`, `resolvedAt`, `resolvedBy`, `alertPlan` (frozen at creation, ≤ ~2 KB), `nextStepIndex`, `nextStepDueAt`, `planExhaustedAt`, `lastAttemptOutcome`, `acceptedCount`, `failedCount`, `syncSeq`, `updatedAt`. **Stream: NEW_IMAGE** |
 | `NotificationAttempts` | PK `incidentId`, SK `attemptId` | TTL `expiresAtEpoch` (180 days); GSI `caretakerId-createdAt-index` | `attemptId`, `incidentId`, `caretakerId`, `deviceId`, `attemptType` (INITIAL / ESCALATION / REPEAT / RETRY / RESUMED_INFO / INCIDENT_UPDATE / TEST), `attemptNumber`, `stepIndex`, `retryOf`, `status` (SCHEDULED → SENT / FAILED / SKIPPED), `fcmMessageId`, `createdAt`, `sentAt`, `error` {`code`, `retryable`, `message`} |
 | `ResponseActions` | PK `incidentId`, SK `clientActionId` | — | `type` (ACKNOWLEDGE / GOING / POWER_BACK_REPORTED / NEED_HELP / RESOLVE), `byUserId`, `deviceTime`, `serverTime`, `effective` (whether it was the acknowledging action) |
 | `ShedChanges` | PK `shedId`, SK `seq` (Number) | TTL `expiresAtEpoch` (30 days) | `incidentId`, `changeType` (CREATED / STATE / ACK / RESOLVED / CHARGING_RESUMED / ACTION), `snapshot` (bounded incident summary), `at` |
@@ -228,8 +229,10 @@ Nothing that grows per incident lives inside the incident item.
 ### 8.2 Idempotency keys
 | Write | Key | Mechanism |
 |---|---|---|
-| Event upload | `eventId` (device UUID) | `PutItem … attribute_not_exists(eventId)`; duplicate → `duplicate` result |
-| Incident creation | `incidentId` (device UUID) | Created only by the first event; `attribute_not_exists(incidentId)` |
+| Setup shed | `Idempotency-Key` + `recoverySecret` | `SetupIdempotency` `attribute_not_exists(setupKey)`; valid recovery rotates token (max 5 in 24 h) |
+| Token refresh | `refreshOpId` + `tokenVersion` | Conditional `UpdateItem` on `Devices`; same `refreshOpId` retry within grace rotates safely; different `refreshOpId` rejected |
+| Event upload | `eventId` (device UUID) | `PutItem … attribute_not_exists(eventId)` permanently (never 10-min `ClientRequestToken` alone); duplicate → `duplicate` result |
+| Incident creation | `incidentId` (device UUID) | Created only by the first event (`attribute_not_exists(incidentId)`); late interruption reconciles `AWAITING_INTERRUPTION` placeholder |
 | Notification send | `attemptId` = `{incidentId}#s{stepIndex}#{caretakerId}#r{retryNo}` (deterministic) | `PutItem … attribute_not_exists(attemptId)` before calling FCM |
 | Scheduled step | Schedule name `{incidentId}-s{k}` | `ConflictException` on create = already scheduled = success |
 | Response action | `clientActionId` (device UUID) | `PutItem … attribute_not_exists(clientActionId)` |
@@ -241,7 +244,7 @@ Every incident mutation runs as one `TransactWriteItems`:
 2. `Incidents` update with its own business condition (claim, ack, …), `SET syncSeq = :n1`;
 3. `ShedChanges` put `{shedId, seq: :n1, snapshot}`.
 
-A conflict on step 1 means another writer advanced the counter: re-read and retry (bounded, jittered). Because seq *n+1* can only commit after seq *n* is visible, and `ShedChanges` is read with **strongly consistent** base-table queries (no GSI), a reader never sees a later sequence while an earlier one is missing. The cursor is the last applied `seq`, opaque to the client. Changes expire after 30 days; an older cursor returns `410 CURSOR_EXPIRED`, and the client performs a full resync (API_SPEC §5).
+A conflict on step 1 means another writer advanced the counter: re-read and retry (bounded, jittered). Because seq *n+1* can only commit after seq *n* is visible, and `ShedChanges` is read with **strongly consistent** base-table queries (no GSI), a reader never sees a later sequence while an earlier one is missing. The cursor is the last applied `seq`, opaque to the client (HMAC-SHA256 signed). Changes expire after **30 days** (`expiresAtEpoch`); cursor expiry is enforced by retained sequence history (missing `cursor.seq + 1` **or** `firstItem.expiresAtEpoch <= nowEpoch`, independent of async DynamoDB TTL deletion timing), returning `410 CURSOR_EXPIRED` so the client performs a full resync (API_SPEC §5).
 
 `updatedAt` is kept for display only and is never used as a sync cursor.
 
@@ -313,7 +316,7 @@ Then the ack handler deletes the pending schedule (best effort; correctness does
 **Crash between claim and send:** the attempt stays `SCHEDULED` with no `fcmMessageId`. The reconciler re-invokes the step's recipients after 60 s using a `RETRY` attempt (`retryNo + 1`), subject to the same no-ack condition. Delivery is at-least-once per recipient per step. Duplicates are collapsed on the phone by `attemptId`/`incidentId`.
 
 ### 9.5 Stream processing and failure recovery
-DynamoDB Streams deliver at least once and retain records for 24 h. `notifier` handles only `INSERT` and only calls `runStep(id, 0)`, so duplicates are no-ops.
+DynamoDB Streams deliver at least once and retain records for 24 h. `notifier` handles only `INSERT` for `ALERT_PENDING` incidents (`AWAITING_INTERRUPTION` placeholders are skipped and never alerted/escalated) and only calls `runStep(id, 0)`, so duplicates are no-ops. Partial-batch failures return `{ batchItemFailures: [{ itemIdentifier: record.eventID }] }`.
 
 | Event-source mapping setting | Value |
 |---|---|
@@ -324,7 +327,9 @@ DynamoDB Streams deliver at least once and retain records for 24 h. `notifier` h
 | `BisectBatchOnFunctionError` | true |
 | `MaximumRetryAttempts` | 5 |
 | `MaximumRecordAgeInSeconds` | 3600 |
-| On-failure destination | SQS `dekhbhaal-notifier-dlq` (14 days) |
+| `DestinationConfig.OnFailure` | SQS `dekhbhaal-notifier-dlq` (14 days) |
+
+**DLQ monitoring, inspection & recovery:** CloudWatch alarm `NotifierDLQDepth > 0` alerts on any failed stream batch; operators inspect failed SQS messages (checking `incidentId`, shard/sequence metadata, and failure context without logging secrets), fix root cause, and run deliberate replay (`scripts/redrive.ps1` invoking `alertTick` idempotently) while deleting SQS messages only on confirmed success.
 
 **EventBridge Scheduler targets:** retry policy of 3 attempts with a 1 h maximum event age; DLQ `dekhbhaal-alerttick-dlq`.
 
@@ -381,6 +386,7 @@ sequenceDiagram
 
 | State | Meaning |
 |---|---|
+| `AWAITING_INTERRUPTION` | Out-of-order `CHARGING_RESUMED` arrived before `POSSIBLE_POWER_INTERRUPTION` (`placeholder=true`, excluded from `alertPending-index`, `stepDue-index`, and escalation) |
 | `ALERT_PENDING` | Incident saved in AWS; no notification requested yet |
 | `ALERT_REQUESTED` | FCM accepted at least one notification; no backup notified successfully yet |
 | `ALERT_FAILED` | No notification has been accepted by FCM so far |
@@ -388,24 +394,31 @@ sequenceDiagram
 | `ACKNOWLEDGED` | A caretaker responded (first response action) |
 | `RESOLVED` | Incident manually closed (terminal) |
 
-Attributes, not states: `chargingResumedAt`, `planExhaustedAt`, `lastAttemptOutcome`.
+Attributes, not states: `chargingResumedAt`, `planExhaustedAt`, `lastAttemptOutcome`, `placeholder`.
 
 | From | To | Trigger | Guard |
 |---|---|---|---|
-| — | `ALERT_PENDING` | First event for a new `incidentId` | `attribute_not_exists(incidentId)` |
+| — | `AWAITING_INTERRUPTION` | Out-of-order `CHARGING_RESUMED` for an unknown `incidentId` | `attribute_not_exists(incidentId)` |
+| — | `ALERT_PENDING` | First `POSSIBLE_POWER_INTERRUPTION` for a new `incidentId` | `attribute_not_exists(incidentId)` |
+| `AWAITING_INTERRUPTION` | `ALERT_PENDING` | Late `POSSIBLE_POWER_INTERRUPTION` reconciles `openedAt` + `placeholder=false` (preserves `chargingResumedAt`) | `placeholder = true` and not acked/resolved |
+| `ACKNOWLEDGED` / `RESOLVED` (`placeholder=true`) | (state unchanged) | Late `POSSIBLE_POWER_INTERRUPTION` reconciles `openedAt` + `placeholder=false` (never reopens `RESOLVED`) | `placeholder = true` |
 | `ALERT_PENDING` | `ALERT_REQUESTED` | Step 0: ≥ 1 attempt accepted | not acked/resolved |
 | `ALERT_PENDING` | `ALERT_FAILED` | Step 0: all attempts failed or skipped (no valid token, FCM error) | not acked/resolved |
 | `ALERT_FAILED` | `ALERT_REQUESTED` | **Recovery:** a RETRY or REPEAT to the primary is accepted | not acked/resolved |
 | `ALERT_FAILED` | `ESCALATED` | **Recovery:** an ESCALATION attempt to a backup is accepted | not acked/resolved |
 | `ALERT_REQUESTED` | `ESCALATED` | An attempt to a backup is accepted | not acked/resolved |
 | `ALERT_REQUESTED` / `ESCALATED` | (unchanged) | Later attempts fail | Never downgraded; failure recorded in `lastAttemptOutcome` and Attempts |
-| `ALERT_PENDING` / `ALERT_REQUESTED` / `ALERT_FAILED` / `ESCALATED` | `ACKNOWLEDGED` | First response action from a caretaker in the shed | `attribute_not_exists(ackAt)` |
+| `AWAITING_INTERRUPTION` / `ALERT_PENDING` / `ALERT_REQUESTED` / `ALERT_FAILED` / `ESCALATED` | `ACKNOWLEDGED` | First response action from a caretaker in the shed | `attribute_not_exists(ackAt)` |
 | any non-terminal | `RESOLVED` | Resolve by a caretaker or the shed owner; also sets `ackAt` if missing | `attribute_not_exists(resolvedAt)` |
 | `RESOLVED` | — | Terminal. A new interruption creates a new incident. | — |
 
 ```mermaid
 stateDiagram-v2
-  [*] --> ALERT_PENDING: first event (incidentId)
+  [*] --> AWAITING_INTERRUPTION: out-of-order CHARGING_RESUMED
+  [*] --> ALERT_PENDING: POSSIBLE_POWER_INTERRUPTION
+  AWAITING_INTERRUPTION --> ALERT_PENDING: late interruption reconciles openedAt
+  AWAITING_INTERRUPTION --> ACKNOWLEDGED: response action
+  AWAITING_INTERRUPTION --> RESOLVED: resolve
   ALERT_PENDING --> ALERT_REQUESTED: step 0 accepted
   ALERT_PENDING --> ALERT_FAILED: step 0 all failed
   ALERT_FAILED --> ALERT_REQUESTED: retry/repeat to primary accepted
@@ -425,6 +438,7 @@ stateDiagram-v2
     chargingResumedAt and planExhaustedAt
     are attributes, never states.
     Charging resumed never resolves.
+    Late interruption never reopens RESOLVED.
   end note
 ```
 
@@ -454,8 +468,9 @@ All state writes are conditional on the allowed "from" states, so an out-of-orde
 ## 12. Security
 
 ### 12.1 Tokens
-- 32-byte random bearer token per device; only its SHA-256 hash is stored.
-- **Lifetime 30 days. Refresh rotates the token:** `POST /devices/refresh` issues a new token and invalidates the old one after a 5-minute grace period (so a lost response can be retried). Using a rotated token after the grace period → `401 TOKEN_ROTATED`, logged as a security event.
+- 32-byte random bearer token per device; only its SHA-256 hash (`currentTokenHash`) is stored.
+- **Lifetime 30 days. Concurrency-safe refresh (`POST /devices/refresh`):** requires `refreshOpId` and uses a conditional `UpdateItem` against `currentTokenHash` and `tokenVersion`. Moves `currentTokenHash → previousTokenHash` with a 5-minute grace window (`previousTokenValidUntil`). Retrying the **same `refreshOpId`** with `previousTokenHash` within grace rotates `currentTokenHash` **without extending the original grace deadline**; simultaneous refreshes with different `refreshOpId`s are rejected (`409 CONFLICT` / `401 TOKEN_ROTATED`) so a returned token is never invalidated. Using a rotated token after the grace period → `401 TOKEN_ROTATED`, logged as a security event.
+- **Revocation overrides both tokens:** `DELETE /devices/{deviceId}` removes `currentTokenHash`, `previousTokenHash`, and `previousTokenValidUntil`, and the authorizer rejects any revoked device (taking effect within the 60 s authorizer cache TTL).
 - The app refreshes when fewer than 7 days remain (daily WorkManager check). A token can't be refreshed after it expires; the device must re-join (shed: re-run setup with the owner; caretaker: new pairing code).
 
 ### 12.2 Pairing codes
@@ -470,7 +485,7 @@ All state writes are conditional on the allowed "from" states, so an out-of-orde
 - App on `401 TOKEN_REVOKED`: stop upload/sync workers, keep local history read-only, show "This phone was removed from the shed. Join again." The shed phone keeps detecting and storing locally (I1, I4).
 
 ### 12.4 Authorization
-The Lambda authorizer resolves `deviceId`, `userId`, `role` and `shedId`. Each route checks role and shed membership (matrix in API_SPEC §3). Shed devices can't respond to incidents, caretakers can't upload events, and nobody can access another shed.
+The Lambda authorizer resolves `deviceId`, `userId`, `userRole`, `deviceRole` and `shedId`. Each route checks role and shed membership (matrix in API_SPEC §6): `SHED_OWNER` controls pairing/policy/caretakers, `SHED_DEVICE` uploads shed events/heartbeats, caretakers cannot upload events or create pairing codes, and nobody can access another shed.
 
 ### 12.5 Secrets
 - The FCM private key lives only in SSM SecureString and is read only by `notifier` and `alertTick`.
@@ -485,8 +500,8 @@ One execution role per function. Every function role also has `logs:CreateLogStr
 
 | Resource → / Role ↓ | Sheds | Users | Devices | PairingCodes / RateLimits | Events | Incidents (+GSIs) | NotificationAttempts | ResponseActions | ShedChanges | Other |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `authorizer` | — | — | GetItem, Query (`tokenHash-index`) | — | — | — | — | — | — | — |
-| `api` | GetItem, UpdateItem (Tx) | GetItem, PutItem, UpdateItem, Query | GetItem, PutItem, UpdateItem | GetItem, PutItem, UpdateItem | PutItem, Query | GetItem, PutItem, UpdateItem (Tx), Query | Query (read history) | PutItem, Query | PutItem (Tx), Query | `scheduler:DeleteSchedule` (group `dekhbhaal-alerts`); `lambda:InvokeFunction` on `alertTick` (test alerts, INCIDENT_UPDATE fan-out). **No FCM key.** |
+| `authorizer` | — | — | GetItem, Query (`currentTokenHash-index`, `previousTokenHash-index`) | — | — | — | — | — | — | — |
+| `api` | GetItem, UpdateItem (Tx) | GetItem, PutItem, UpdateItem, Query | GetItem, PutItem, UpdateItem | GetItem, BatchGetItem, PutItem, UpdateItem | PutItem, Query | GetItem, PutItem, UpdateItem (Tx), Query | Query (read history) | PutItem, Query | PutItem (Tx), Query | `SetupIdempotency` GetItem, PutItem, UpdateItem (Tx); `scheduler:DeleteSchedule` (group `dekhbhaal-alerts`); `lambda:InvokeFunction` on `alertTick` (test alerts, INCIDENT_UPDATE fan-out). **No FCM key.** |
 | `notifier` | UpdateItem (Tx seq) | — | GetItem, UpdateItem (`fcmTokenInvalidAt`) | — | — | UpdateItem (Tx) | PutItem, UpdateItem | — | PutItem (Tx) | Stream read on `Incidents` stream; `sqs:SendMessage` notifier DLQ; `scheduler:CreateSchedule` (group); `iam:PassRole` scheduler-invoke role; `ssm:GetParameter` FCM param; `kms:Decrypt` via SSM |
 | `alertTick` | UpdateItem (Tx seq) | — | GetItem, UpdateItem (`fcmTokenInvalidAt`) | — | — | GetItem, UpdateItem (Tx) | GetItem, PutItem, UpdateItem, Query | — | PutItem (Tx) | `scheduler:CreateSchedule` (group); `iam:PassRole` scheduler-invoke role; `ssm:GetParameter` FCM param; `kms:Decrypt` via SSM. **No stream, no DLQ, no delete** |
 | `reconciler` | — | — | — | — | — | Query (`alertPending-index`, `stepDue-index`) | Query | — | — | `lambda:InvokeFunction` on `alertTick` only. **No writes, no FCM key** |

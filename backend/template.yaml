@@ -1,0 +1,620 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: DekhBhaal Backend Core (P0-4) — API Gateway HTTP API, Authorizer, DynamoDB, Streams & DLQ
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging]
+  CursorSigningSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Secret used to HMAC-sign pagination and sync cursors (stored outside source control).
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    MemorySize: 256
+    Timeout: 15
+    Tracing: Active
+    Environment:
+      Variables:
+        STAGE: !Ref Stage
+        SHEDS_TABLE: !Ref ShedsTable
+        SETUP_IDEMPOTENCY_TABLE: !Ref SetupIdempotencyTable
+        USERS_TABLE: !Ref UsersTable
+        DEVICES_TABLE: !Ref DevicesTable
+        PAIRING_CODES_TABLE: !Ref PairingCodesTable
+        RATE_LIMITS_TABLE: !Ref RateLimitsTable
+        EVENTS_TABLE: !Ref EventsTable
+        INCIDENTS_TABLE: !Ref IncidentsTable
+        NOTIFICATION_ATTEMPTS_TABLE: !Ref NotificationAttemptsTable
+        RESPONSE_ACTIONS_TABLE: !Ref ResponseActionsTable
+        SHED_CHANGES_TABLE: !Ref ShedChangesTable
+
+Resources:
+  # ==================== DynamoDB Tables (11 tables, on-demand) ====================
+
+  ShedsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-sheds
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: shedId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: shedId
+          KeyType: HASH
+
+  SetupIdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-setup-idempotency
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: setupKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: setupKey
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAtEpoch
+        Enabled: true
+
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-users
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: shedId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: shedId-index
+          KeySchema:
+            - AttributeName: shedId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  DevicesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-devices
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: deviceId
+          AttributeType: S
+        - AttributeName: currentTokenHash
+          AttributeType: S
+        - AttributeName: previousTokenHash
+          AttributeType: S
+      KeySchema:
+        - AttributeName: deviceId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: currentTokenHash-index
+          KeySchema:
+            - AttributeName: currentTokenHash
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: previousTokenHash-index
+          KeySchema:
+            - AttributeName: previousTokenHash
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  PairingCodesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-pairing-codes
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: code
+          AttributeType: S
+      KeySchema:
+        - AttributeName: code
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAtEpoch
+        Enabled: true
+
+  RateLimitsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-rate-limits
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: key
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAtEpoch
+        Enabled: true
+
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-events
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: eventId
+          AttributeType: S
+        - AttributeName: incidentId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: eventId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: incidentId-index
+          KeySchema:
+            - AttributeName: incidentId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  IncidentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-incidents
+      BillingMode: PAY_PER_REQUEST
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+      AttributeDefinitions:
+        - AttributeName: incidentId
+          AttributeType: S
+        - AttributeName: shedId
+          AttributeType: S
+        - AttributeName: openedAt
+          AttributeType: S
+        - AttributeName: alertPending
+          AttributeType: S
+        - AttributeName: dueBucket
+          AttributeType: S
+        - AttributeName: nextStepDueAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: incidentId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: shedId-openedAt-index
+          KeySchema:
+            - AttributeName: shedId
+              KeyType: HASH
+            - AttributeName: openedAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: alertPending-index
+          KeySchema:
+            - AttributeName: alertPending
+              KeyType: HASH
+            - AttributeName: openedAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: KEYS_ONLY
+        - IndexName: stepDue-index
+          KeySchema:
+            - AttributeName: dueBucket
+              KeyType: HASH
+            - AttributeName: nextStepDueAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: KEYS_ONLY
+
+  NotificationAttemptsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-notification-attempts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: incidentId
+          AttributeType: S
+        - AttributeName: attemptId
+          AttributeType: S
+        - AttributeName: caretakerId
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: incidentId
+          KeyType: HASH
+        - AttributeName: attemptId
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: caretakerId-createdAt-index
+          KeySchema:
+            - AttributeName: caretakerId
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: expiresAtEpoch
+        Enabled: true
+
+  ResponseActionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-response-actions
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: incidentId
+          AttributeType: S
+        - AttributeName: clientActionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: incidentId
+          KeyType: HASH
+        - AttributeName: clientActionId
+          KeyType: RANGE
+
+  ShedChangesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub dekhbhaal-${Stage}-shed-changes
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: shedId
+          AttributeType: S
+        - AttributeName: seq
+          AttributeType: N
+      KeySchema:
+        - AttributeName: shedId
+          KeyType: HASH
+        - AttributeName: seq
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAtEpoch
+        Enabled: true
+
+  # ==================== Queues & Scheduler Group ====================
+
+  NotifierDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub dekhbhaal-${Stage}-notifier-dlq
+      MessageRetentionPeriod: 1209600
+
+  AlertTickDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub dekhbhaal-${Stage}-alerttick-dlq
+      MessageRetentionPeriod: 1209600
+
+  AlertsScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Sub dekhbhaal-${Stage}-alerts
+
+  # ==================== Log Groups (30-day retention) ====================
+
+  ApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/apigateway/dekhbhaal-${Stage}-http
+      RetentionInDays: 30
+
+  AuthorizerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/dekhbhaal-${Stage}-authorizer
+      RetentionInDays: 30
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/dekhbhaal-${Stage}-api
+      RetentionInDays: 30
+
+  NotifierLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/dekhbhaal-${Stage}-notifier
+      RetentionInDays: 30
+
+  # ==================== Least-Privilege IAM Roles (no '*' resources) ====================
+
+  AuthorizerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub dekhbhaal-${Stage}-authorizer-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: authorizer-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${AuthorizerLogGroup.Arn}:*
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt DevicesTable.Arn
+                  - !Sub ${DevicesTable.Arn}/index/currentTokenHash-index
+                  - !Sub ${DevicesTable.Arn}/index/previousTokenHash-index
+              - Effect: Allow
+                Action: [dynamodb:GetItem]
+                Resource: !GetAtt UsersTable.Arn
+
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub dekhbhaal-${Stage}-api-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: api-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${ApiLogGroup.Arn}:*
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource:
+                  - !GetAtt ShedsTable.Arn
+                  - !GetAtt SetupIdempotencyTable.Arn
+                  - !GetAtt RateLimitsTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource: !GetAtt PairingCodesTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt UsersTable.Arn
+                  - !Sub ${UsersTable.Arn}/index/shedId-index
+                  - !GetAtt DevicesTable.Arn
+                  - !Sub ${DevicesTable.Arn}/index/currentTokenHash-index
+                  - !Sub ${DevicesTable.Arn}/index/previousTokenHash-index
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt EventsTable.Arn
+                  - !Sub ${EventsTable.Arn}/index/incidentId-index
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt IncidentsTable.Arn
+                  - !Sub ${IncidentsTable.Arn}/index/shedId-openedAt-index
+              - Effect: Allow
+                Action: [dynamodb:Query]
+                Resource: !GetAtt NotificationAttemptsTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:Query]
+                Resource: !GetAtt ResponseActionsTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:Query]
+                Resource: !GetAtt ShedChangesTable.Arn
+
+  NotifierRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub dekhbhaal-${Stage}-notifier-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: notifier-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${NotifierLogGroup.Arn}:*
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetRecords
+                  - dynamodb:GetShardIterator
+                  - dynamodb:DescribeStream
+                  - dynamodb:ListStreams
+                Resource: !GetAtt IncidentsTable.StreamArn
+              - Effect: Allow
+                Action: [sqs:SendMessage]
+                Resource: !GetAtt NotifierDlq.Arn
+
+  # ==================== HTTP API + Functions ====================
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: v1
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiAccessLogGroup.Arn
+        Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","method":"$context.httpMethod","path":"$context.routeKey","status":$context.status,"latencyMs":$context.responseLatency}'
+      RouteSettings:
+        POST /caretakers/join:
+          ThrottlingRateLimit: 2
+          ThrottlingBurstLimit: 5
+      Auth:
+        DefaultAuthorizer: DeviceAuthorizer
+        Authorizers:
+          DeviceAuthorizer:
+            FunctionArn: !GetAtt AuthorizerFunction.Arn
+            FunctionInvokeRole: !GetAtt AuthorizerInvokeRole.Arn
+            AuthorizerPayloadFormatVersion: '2.0'
+            EnableSimpleResponses: true
+            Identity:
+              Headers: [Authorization]
+              ReauthorizeEvery: 60
+
+  AuthorizerInvokeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub dekhbhaal-${Stage}-authorizer-invoke-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: apigateway.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invoke-authorizer
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt AuthorizerFunction.Arn
+
+  AuthorizerFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: AuthorizerLogGroup
+    Properties:
+      FunctionName: !Sub dekhbhaal-${Stage}-authorizer
+      CodeUri: .
+      Handler: src/handlers/authorizer.handler
+      Role: !GetAtt AuthorizerRole.Arn
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension: [.js=.mjs]
+        EntryPoints: [src/handlers/authorizer.ts]
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ApiLogGroup
+    Properties:
+      FunctionName: !Sub dekhbhaal-${Stage}-api
+      CodeUri: .
+      Handler: src/handlers/api.handler
+      Role: !GetAtt ApiRole.Arn
+      Environment:
+        Variables:
+          CURSOR_HMAC_SECRET: !Ref CursorSigningSecret
+      Events:
+        SetupShed:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /setup/shed
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        CaretakerJoin:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /caretakers/join
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        RefreshDevice:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /devices/refresh
+            Method: POST
+        CreatePairingCode:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /sheds/{shedId}/pairing-code
+            Method: POST
+        EventsBatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /sheds/{shedId}/events/batch
+            Method: POST
+        ListIncidents:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /sheds/{shedId}/incidents
+            Method: GET
+        GetIncident:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /incidents/{incidentId}
+            Method: GET
+        SyncChanges:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /sheds/{shedId}/sync
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension: [.js=.mjs]
+        EntryPoints: [src/handlers/api.ts]
+
+  NotifierFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: NotifierLogGroup
+    Properties:
+      FunctionName: !Sub dekhbhaal-${Stage}-notifier
+      CodeUri: .
+      Handler: src/handlers/notifier.handler
+      Role: !GetAtt NotifierRole.Arn
+      Events:
+        IncidentsInsertStream:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt IncidentsTable.StreamArn
+            StartingPosition: TRIM_HORIZON
+            BatchSize: 10
+            ParallelizationFactor: 1
+            BisectBatchOnFunctionError: true
+            MaximumRetryAttempts: 5
+            MaximumRecordAgeInSeconds: 3600
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName":["INSERT"]}'
+            DestinationConfig:
+              OnFailure:
+                Type: SQS
+                Destination: !GetAtt NotifierDlq.Arn
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension: [.js=.mjs]
+        EntryPoints: [src/handlers/notifier.ts]
+
+Outputs:
+  ApiBaseUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/v1
+  NotifierDlqUrl:
+    Value: !Ref NotifierDlq
+  AlertTickDlqUrl:
+    Value: !Ref AlertTickDlq

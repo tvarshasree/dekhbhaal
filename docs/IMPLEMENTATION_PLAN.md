@@ -91,18 +91,28 @@ Each item lists its scope, automated checks, and physical-device checks (D = don
 - **D:** monitoring survives 30 min screen-off and a reboot (after unlock); unplug → incident, **no sound or vibration** with volume at max.
 
 ### P0-4 Backend core (4 h)
-- SAM: HTTP API, Lambda authorizer (60 s cache), `api`, `notifier` (stub), tables per ARCHITECTURE §8.1, Incidents stream mapping **with** INSERT filter, bisect, 5 retries, 1 h age and SQS DLQ; scheduler group; per-function IAM roles and log groups (30-day retention).
-- `lib/txn.ts`: the shared transaction helper (`syncSeq` condition + incident update + `ShedChanges` put, bounded retry).
-- `lib/errors.ts` (API_SPEC §2 format), `lib/logger.ts` (JSON with redaction).
-- Routes: `setup/shed`, `pairing-code` (single use, 15 min, max 3 active), `caretakers/join` (with `RateLimits` + route throttle), `events/batch`, `incidents` list, `incidents/{id}`.
-- Vitest with DynamoDB Local:
-  - duplicate `eventId` → `duplicate`;
-  - two events with the same `incidentId` → one incident;
+- SAM: HTTP API, Lambda authorizer (60 s cache, `currentTokenHash` + `previousTokenHash` grace, revocation override), `api`, `notifier` (non-sending stub), 11 tables per ARCHITECTURE §8.1 (`SetupIdempotency` 90 d retention, 24 h recovery window), `Incidents` stream mapping **with** `INSERT` filter, bisect, 5 retries, 1 h age, `ReportBatchItemFailures` (`record.eventID`), and SQS DLQ (`DestinationConfig.OnFailure`); scheduler group; per-function IAM roles and log groups (30-day retention).
+- `lib/txn.ts`: the shared transaction helper (permanent `Events` `attribute_not_exists(eventId)`, `syncSeq` condition + incident update + `ShedChanges` put, 5× bounded jittered retry → `409 CONFLICT`).
+- `lib/errors.ts` (API_SPEC §2 format incl. `409 SETUP_ALREADY_COMPLETED` & `410 SETUP_RECOVERY_EXPIRED`), `lib/logger.ts` (JSON with redaction), `lib/cursor.ts` (HMAC-signed `pageToken` + retained-history `410 CURSOR_EXPIRED`).
+- Routes:
+  - `setup/shed` (`Idempotency-Key` + `recoverySecretHash`, max 5 recovery rotations in 24 h, separate 5-failed-attempt lockout, zero plaintext tokens);
+  - `devices/refresh` (concurrency-safe `tokenVersion` + `refreshOpId` idempotency, non-extending 5-min grace);
+  - `pairing-code` (`SHED_OWNER` only, single use, 15 min, atomic max 3 active);
+  - `caretakers/join` (`RateLimits` + route throttle, explicit expiry check);
+  - `events/batch` (`SHED_DEVICE` only, per-event partial batch results, `AWAITING_INTERRUPTION` placeholder + late-interruption reconciliation preserving ack/resolve);
+  - `incidents` list (signed `pageToken`), `incidents/{id}`.
+- Vitest against **DynamoDB Local JAR** (via JDK 19; tests transaction/conditional writes only — separate from deployed AWS smoke tests):
+  - duplicate `eventId` (>10 min simulated) → `duplicate`; duplicate `CHARGING_RESUMED` preserves earliest timestamp;
+  - `AWAITING_INTERRUPTION` placeholder excluded from `alertPending-index` & escalation; late interruption reconciles `openedAt` & `placeholder=false` while preserving `ACKNOWLEDGED`/`RESOLVED`; missing-interruption placeholder remains valid;
+  - partial batch: mixed `accepted`/`rejected` (`200`), and committed + `syncSeq` conflict exhaustion (`409`) retry returning `duplicate`;
   - concurrent mutations → contiguous `ShedChanges` seqs with no gaps;
-  - pairing code reused → 409, expired → 410;
-  - 6th failed join from one IP → 429;
-  - a log line containing a token is redacted.
-- **D:** `sam deploy` succeeds; `scripts/smoke.ps1` passes against the deployed stage.
+  - simultaneous `devices/refresh` (1 wins, 1 rejected), `previousTokenHash` retry with same vs different `refreshOpId`, grace expiry (`401`), revocation overriding both tokens;
+  - `setup/shed` recovery replay (max 5 in 24 h), missing/wrong secret (`409` + 5-attempt lockout), expired >24 h (`410`);
+  - pairing code concurrent max-3, reused → 409, expired (even before TTL delete) → 410;
+  - `SHED_OWNER` vs `SHED_DEVICE` vs `CARETAKER` vs cross-shed authz; 6th failed join from one IP → 429;
+  - cursor expiry (`410 CURSOR_EXPIRED`) while >30 d `ShedChanges` row still physically exists;
+  - `notifier` stub `batchItemFailures` (`record.eventID`) & log redaction.
+- **D (deployed AWS, separate from DynamoDB Local):** `sam deploy` succeeds in `ap-south-1`; `scripts/smoke.ps1` (explicit `-Profile`, `ap-south-1`, unique IDs, redacted output) passes against the deployed stage.
 
 ### P0-5 Shed registration, sync, heartbeat (2 h)
 - Setup screen → `setup/shed`; pairing-code screen (Primary / Backup 1 / Backup 2).
