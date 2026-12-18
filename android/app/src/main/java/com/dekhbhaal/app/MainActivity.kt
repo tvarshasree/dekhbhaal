@@ -22,7 +22,7 @@ class MainActivity : AppCompatActivity() {
         val container = (application as DekhBhaalApp).container
         setContent {
             DekhBhaalTheme {
-                DekhBhaalNavHost(settingsStore = container.settingsStore)
+                DekhBhaalNavHost(settingsStore = container.settingsStore, chargingMonitor = container.chargingMonitor)
             }
         }
     }
