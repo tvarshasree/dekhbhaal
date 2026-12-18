@@ -140,6 +140,19 @@ class ShedApiGatewayTest {
             .also { it.saveCredentials(credentials).getOrThrow() }
 
     @Test
+    fun refreshOnAPhoneThatWasNeverSetUpRaisesNoWarning() = runTest {
+        val settingsStore = SettingsStore(InMemoryPreferencesDataStore())
+        val gw = gateway(settingsStore, store(StoredCredentials()), now)
+
+        for (scope in CredentialScope.entries) {
+            assertEquals(RefreshOutcome.AuthRequired("UNAUTHENTICATED"), gw.proactiveRefreshIfNeeded(scope))
+        }
+
+        assertNull(settingsStore.settings.first().reauthReason)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun expiredAccessTokenIsRenewedWithTheRefreshCredentialOnly() = runTest {
         val credStore = store(expiredDeviceCredentials())
         val gw = gateway(SettingsStore(InMemoryPreferencesDataStore()), credStore, now)

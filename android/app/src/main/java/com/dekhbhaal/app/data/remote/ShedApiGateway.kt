@@ -214,7 +214,14 @@ class ShedApiGateway(
             return RefreshOutcome.NotNeeded
         }
         val current = creds.refreshTokenFor(scope)
-        if (current.isNullOrBlank()) return authFailure(scope, "UNAUTHENTICATED")
+        if (current.isNullOrBlank()) {
+            // A phone that was never set up has no cloud access to lose, so nothing to warn about.
+            return if (accessToken == null) {
+                RefreshOutcome.AuthRequired("UNAUTHENTICATED")
+            } else {
+                authFailure(scope, "UNAUTHENTICATED")
+            }
+        }
         if ((creds.refreshExpiresAtFor(scope) ?: 0L) <= nowMs()) {
             return authFailure(scope, "REFRESH_TOKEN_EXPIRED")
         }
