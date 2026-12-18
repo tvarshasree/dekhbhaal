@@ -9,7 +9,7 @@ Nothing is reported as working on a device until it appears in this log.
 |---|---|---|
 | P0-1 Skeleton, roles, EN/HI | ✅ Confirmed: automated checks + physical test on Phone A (Moto G57 Power, Android 17) | commit `0764ece`, branch `p0-1-skeleton-and-design` |
 | Design system v1 "Sunshine & Citrus" | ✅ Confirmed: automated checks + physical test on Phone A | commit `0764ece` |
-| P0-2 Charging monitor | Not started: plan awaiting approval | — |
+| P0-2 Charging monitor (app open only) | ✅ Automated, simulated and real-cable tests pass on Phone A | branch `p0-2-charging-monitor` (uncommitted) |
 
 **Pending (explicitly not yet done; do not report as passed):**
 | Item | Applies to | Status |
@@ -42,6 +42,7 @@ Nothing is reported as working on a device until it appears in this log.
 |---|---|---|---|
 | P0-1 | `com.dekhbhaal.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core (merged) | Signature-level, app-internal; used by `ContextCompat.registerReceiver` |
 | P0-1 | *(no other permissions)* | — | `WAKE_LOCK` is not present yet; it should appear with WorkManager/FCM and will be recorded then |
+| P0-2 | *(unchanged)* | — | Room adds no permissions; `dumpsys package` on Phone A still lists only the internal receiver permission |
 
 ## Results
 
@@ -112,3 +113,65 @@ ivory #FFF5E5, charcoal #2A2723; emergency red #B3261E kept outside the brand pa
 "Monitoring unavailable" into a mid-word break → icon stacks above the text from font scale 1.3.
 
 **Not yet checked:** OPPO A79 5G; the themed (monochrome) icon on a launcher with themed icons on; Hindi copy review by a native speaker.
+
+### P0-2 — Charging detection, incident IDs, local outbox (2026-12-18)
+
+Scope: detection while the app runs in the Shed role. No foreground service yet (P0-3), so
+monitoring stops when Android kills the app; no network (P0-5); no sound, vibration or notification.
+
+**Automated** (`gradlew assembleDebug testDebugUnitTest lintDebug`, JDK 19)
+| Check | Result |
+|---|---|
+| Build | ✅ Pass |
+| Unit tests | ✅ 37/37 pass: 26 state-machine tests (debounce incl. 4 999 vs 5 000 ms, stale/early timers, resume, repeat, restart cases, charger-type lag, config limits), silence scan of shed code, and the 10 P0-1 tests |
+| Lint | ✅ No issues |
+| Room tests on Phone A (`connectedDebugAndroidTest`, real SQLite) | ✅ 6/6: incident + event + state written together; second open incident refused (existing ID returned); failed event insert rolls back the incident; resume idempotent and never resolves; new incident after resume; empty first load |
+
+**Simulated charger on Phone A, Moto G57 Power, Android 17 (API 37).** App in Shed role, English.
+Charger state driven by `adb shell dumpsys battery unplug` / `reset` (the system sends the real
+power broadcasts). Results read from the app's database copied off the phone.
+| Check | Expected | Result |
+|---|---|---|
+| Unplug 10 s, re-plug | 1 incident; `POSSIBLE_POWER_INTERRUPTION` + `CHARGING_RESUMED`, same `incidentId`, both `PENDING`; not resolved | ✅ |
+| Event time | Time charging stopped, not end of debounce | ✅ `opened_at` = unplug time; log shows incident written ~5 s later |
+| Unplug 3 s, re-plug | 0 incidents | ✅ "reconnected within debounce: nothing recorded" |
+| Unplug 7 s → re-plug → unplug 7 s | 2 distinct incidents | ✅ |
+| Force-stop + reopen 3× while unplugged with an open incident | Still 1 open incident, no new event | ✅ |
+| Re-plug while app stopped, reopen | `CHARGING_RESUMED`, `detected_late = 1` | ✅ |
+| Unplug while app stopped, reopen | 1 incident after 5 s, `detected_late = 1` | ✅ |
+| Notifications posted / audio used by the app | None | ✅ 0 notifications; no audio entries |
+| Permissions | Unchanged | ✅ |
+
+**Defect found on device and fixed:** after a re-plug, the battery status still reported "no
+charger" when the connect broadcast arrived, so the next incident recorded `plug_type_before =
+UNKNOWN`. Charger type is now learned from the following battery update (which can never start or
+cancel a debounce). Re-tested: `USB` recorded.
+
+**Real cable on Phone A (USB cable to the PC, app open in Shed role), 2026-12-18 00:45.**
+Times are what Android reported to the app (unplug → re-plug), from the incident rows.
+| Action by tester | Phone-reported duration | Result |
+|---|---|---|
+| Unplug ~10 s, re-plug | 12.7 s | ✅ 1 incident; `CHARGING_RESUMED` on the same incident; `plug_type_before = USB`; not resolved |
+| Unplug ~2 s ("flicker"), re-plug | **14.6 s** | 1 incident: correct for a 14.6 s interruption, but **the short-flicker case was not exercised**: the phone did not report the re-plug within 5 s |
+| Sound/vibration during both | None | ✅ Tester confirmed silent; app posted 0 notifications and used no audio (adb) |
+
+**Real cable, second session (2026-12-18 00:53–00:56).** Timeline from the phone's own
+`battery_status` and process events, matched against the app's database.
+| Phone timeline | Expected | Result |
+|---|---|---|
+| Unplugged 00:53:56.1 → re-plugged 00:53:58.1 (**2.0 s**) | Nothing recorded | ✅ No incident |
+| Unplugged 00:54:14 → re-plugged 00:54:23 (9.5 s) | 1 incident + resumed | ✅ |
+| Unplugged 00:54:28; incident opened; app swiped away from Recents 00:54:51 (process killed); re-plugged 00:54:54 while app dead; app reopened 00:55:11 | 2nd distinct incident; resume recorded on reopen as detected late; no duplicate | ✅ `CHARGING_RESUMED` with `detected_late = 1` on the same incident |
+| App force-stopped 00:55:27 while plugged; unplugged 00:55:30 while app dead; reopened 00:55:45; re-plugged 00:55:53 | Missed unplug → exactly 1 incident marked detected late, after the 5 s debounce | ✅ Incident opened 00:55:51, `detected_late = 1` |
+| Notifications from the app | 0 | ✅ |
+
+Total after both sessions: 11 incidents, none open, no duplicates.
+
+**Real cable, restart while unplugged (2026-12-18 00:58).**
+| Phone timeline | Expected | Result |
+|---|---|---|
+| Unplugged 00:58:01.7; incident opened 00:58:06.8 (after the 5 s debounce); app force-stopped from Settings 00:58:22 while still unplugged; reopened 00:58:30 ("monitor started: INTERRUPTED"); re-plugged 00:58:43.5 | No second incident on reopen; resume recorded on the same incident | ✅ 12 incidents total (1 new), none open; `CHARGING_RESUMED` on the same incident |
+
+**Still pending for P0-2:** OPPO A79 5G (not needed for shed-only P0-2, but the app should be checked on it).
+
+**Silence:** ✅ tester confirmed no sound and no vibration during the real-cable sessions (2026-12-18).

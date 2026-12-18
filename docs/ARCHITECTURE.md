@@ -119,6 +119,7 @@ flowchart LR
 - `shed_incidents`: `incident_id` PK, `opened_at`, `charging_resumed_at`, `server_state`, `ack_by`, `ack_at`, `resolved_at`.
 - `events` outbox: `event_id` PK, `incident_id`, `type`, `occurred_at_ms`, `tz`, `elapsed_realtime_ms`, `boot_count`, `battery_pct`, `plug_type_before`, `detected_late`, `sync_state` (`PENDING`/`SYNCED`/`REJECTED`), `attempts`, `last_error_code`.
 - `sync_cursor`: last applied change sequence (§8.3).
+- `monitor_state` (single row, added in P0-2): `last_plugged_in`, `last_plug_type`, `updated_at_ms`. The last *confirmed* charger state, so a restart can tell "missed an unplug" (→ one incident, `detectedLate`) from "first run" (→ nothing). An incident counts as open while `charging_resumed_at` and `resolved_at` are both empty; the check and the insert run in one transaction, so at most one is open.
 
 ### 5.3 UI
 One primary action per screen, ≥56 dp targets, large text, short sentences (suitable for later read-aloud), minimal typing.

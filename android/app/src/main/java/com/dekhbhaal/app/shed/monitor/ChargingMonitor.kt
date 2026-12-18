@@ -1,0 +1,180 @@
+package com.dekhbhaal.app.shed.monitor
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.dekhbhaal.app.data.db.ShedIncidentRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Connects Android power broadcasts to [ChargingStateMachine] and carries out its effects,
+ * one input at a time. Every incident and event is written to the local database first;
+ * nothing here touches the network (outbox upload is P0-5) and nothing here makes a sound.
+ *
+ * P0-2 limitation: this runs only while the shed home screen is alive. Monitoring with the app
+ * closed, screen off for long periods or after reboot needs the foreground service (P0-3).
+ */
+class ChargingMonitor(
+    context: Context,
+    private val repository: ShedIncidentRepository,
+    private val reader: PowerStateReader,
+    private val config: MonitorConfig = MonitorConfig(),
+    private val ids: IdGenerator = UuidIdGenerator,
+) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mutex = Mutex()
+
+    // Changed only on the main thread by start()/stop(); queued work from an older run is dropped.
+    @Volatile private var generation = 0
+    private var receiver: BroadcastReceiver? = null
+
+    // Guarded by mutex.
+    private var machine: ChargingStateMachine? = null
+    private var debounceJob: Job? = null
+
+    fun start() {
+        if (receiver != null) return
+        val gen = ++generation
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_POWER_CONNECTED ->
+                        scope.launch { step(gen) { m -> m.onPower(reader.read(pluggedOverride = true)) } }
+                    Intent.ACTION_POWER_DISCONNECTED ->
+                        scope.launch { step(gen) { m -> m.onPower(reader.read(pluggedOverride = false)) } }
+                    // Frequent; only used to learn the charger type that a connect broadcast can precede.
+                    Intent.ACTION_BATTERY_CHANGED -> {
+                        val extra = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                        if (extra > 0) {
+                            val type = reader.plugTypeOf(extra)
+                            val at = System.currentTimeMillis()
+                            scope.launch { step(gen) { m -> m.onPlugTypeObserved(type, at) } }
+                        }
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+        }
+        // Registered before the first reading, so no transition between the two is missed.
+        ContextCompat.registerReceiver(appContext, r, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        receiver = r
+        scope.launch {
+            mutex.withLock {
+                if (gen != generation) return@withLock
+                debounceJob?.cancel()
+                val m = ChargingStateMachine(config, ids)
+                machine = m
+                val effects = m.start(repository.loadState(), reader.read())
+                Log.i(TAG, "monitor started: ${m.phase.label()}")
+                apply(gen, m, effects)
+            }
+        }
+    }
+
+    fun stop() {
+        val r = receiver ?: return
+        receiver = null
+        appContext.unregisterReceiver(r)
+        val gen = ++generation
+        scope.launch {
+            mutex.withLock {
+                if (gen != generation) return@withLock
+                debounceJob?.cancel()
+                debounceJob = null
+                machine = null
+                Log.i(TAG, "monitor stopped")
+            }
+        }
+    }
+
+    private suspend fun step(gen: Int, input: (ChargingStateMachine) -> List<MonitorEffect>) {
+        mutex.withLock {
+            if (gen != generation) return
+            // Not started yet: start() reads the current state itself, so this input is covered.
+            val m = machine ?: return
+            apply(gen, m, input(m))
+        }
+    }
+
+    private suspend fun apply(gen: Int, m: ChargingStateMachine, effects: List<MonitorEffect>) {
+        for (effect in effects) {
+            try {
+                applyOne(gen, m, effect)
+            } catch (e: Exception) {
+                // Logged without payload: no IDs of people, tokens or personal data exist here.
+                Log.e(TAG, "failed to apply ${effect::class.simpleName}", e)
+            }
+        }
+    }
+
+    private suspend fun applyOne(gen: Int, m: ChargingStateMachine, effect: MonitorEffect) {
+        when (effect) {
+            is MonitorEffect.ScheduleDebounce -> {
+                cancelDebounceUnlessCurrent()
+                debounceJob = scope.launch {
+                    delay(effect.delayMs)
+                    step(gen) { mm -> mm.onDebounceElapsed(effect.token, reader.read()) }
+                }
+            }
+            MonitorEffect.CancelDebounce -> {
+                cancelDebounceUnlessCurrent()
+                Log.i(TAG, "reconnected within debounce: nothing recorded")
+            }
+            is MonitorEffect.OpenIncident -> {
+                val kept = withContext(NonCancellable) { repository.openIncident(effect) }
+                if (kept != effect.incidentId) {
+                    m.adoptOpenIncident(kept)
+                    Log.w(TAG, "incident already open; no duplicate created")
+                } else {
+                    Log.i(TAG, "incident opened ${effect.incidentId} detectedLate=${effect.detectedLate}")
+                }
+            }
+            is MonitorEffect.RecordChargingResumed -> {
+                val marked = withContext(NonCancellable) { repository.recordChargingResumed(effect) }
+                Log.i(TAG, "charging resumed ${effect.incidentId} recorded=$marked detectedLate=${effect.event.detectedLate}")
+            }
+            is MonitorEffect.RecordPlugState -> {
+                withContext(NonCancellable) { repository.recordPlugState(effect) }
+                Log.i(TAG, "plug state pluggedIn=${effect.pluggedIn}")
+            }
+        }
+    }
+
+    /** Never cancel the coroutine we are running in (the debounce job applying its own result). */
+    private suspend fun cancelDebounceUnlessCurrent() {
+        val current = currentCoroutineContext()[Job]
+        debounceJob?.takeIf { it !== current }?.cancel()
+        debounceJob = null
+    }
+
+    private fun MonitorPhase.label(): String = when (this) {
+        MonitorPhase.NotStarted -> "NOT_STARTED"
+        is MonitorPhase.Charging -> "CHARGING"
+        MonitorPhase.Unplugged -> "UNPLUGGED"
+        is MonitorPhase.DisconnectPending -> "DISCONNECT_PENDING"
+        is MonitorPhase.Interrupted -> "INTERRUPTED"
+    }
+
+    private companion object {
+        const val TAG = "DekhBhaalMonitor"
+    }
+}

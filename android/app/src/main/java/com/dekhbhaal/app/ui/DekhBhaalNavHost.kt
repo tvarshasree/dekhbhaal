@@ -22,6 +22,7 @@ import com.dekhbhaal.app.data.prefs.AppSettings
 import com.dekhbhaal.app.data.prefs.SettingsStore
 import com.dekhbhaal.app.setup.LanguageScreen
 import com.dekhbhaal.app.setup.RoleScreen
+import com.dekhbhaal.app.shed.monitor.ChargingMonitor
 import com.dekhbhaal.app.shed.ui.ShedHomeScreen
 import kotlinx.coroutines.launch
 
@@ -39,7 +40,7 @@ internal fun startRouteFor(settings: AppSettings): String = when {
 }
 
 @Composable
-fun DekhBhaalNavHost(settingsStore: SettingsStore) {
+fun DekhBhaalNavHost(settingsStore: SettingsStore, chargingMonitor: ChargingMonitor) {
     // Destinations read settingsState.value when they compose, so they always see the latest
     // saved values (the NavHost graph lambdas are not guaranteed to be rebuilt on change).
     val settingsState = settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
@@ -51,6 +52,13 @@ fun DekhBhaalNavHost(settingsStore: SettingsStore) {
 
     // Keep the applied UI language in step with the saved choice (e.g. after reinstall restore).
     LaunchedEffect(current.language) { current.language?.let(LocaleManager::apply) }
+
+    // P0-2: watch charging while this process runs in the Shed role. start() is idempotent, so
+    // activity recreation (language switch, rotation) doesn't restart the debounce. P0-3 moves
+    // this into a foreground service so monitoring continues when the app is closed.
+    LaunchedEffect(current.role) {
+        if (current.role == PhoneRole.SHED) chargingMonitor.start() else chargingMonitor.stop()
+    }
 
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
