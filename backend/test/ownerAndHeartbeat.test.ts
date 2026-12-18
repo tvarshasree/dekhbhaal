@@ -4,6 +4,7 @@ import { sha256Hex } from '../src/lib/crypto';
 import { HEARTBEAT_STALE_THRESHOLD_MS } from '../src/routes/heartbeat';
 import { OWNER_TOKEN_LIFETIME_MS } from '../src/routes/setup';
 import { createTestEnv, type TestEnv } from './helpers/ddbTestEnv';
+import { callRefresh } from './helpers/refresh';
 
 describe('P0-5 OwnerSessions Separation, Independent Refresh, Recovery Rollback, Heartbeat & Status', () => {
   let env: TestEnv;
@@ -90,30 +91,17 @@ describe('P0-5 OwnerSessions Separation, Independent Refresh, Recovery Rollback,
     // Snapshot Devices record before owner refresh.
     const devBefore = (await env.doc.send(new GetCommand({ TableName: env.config.devicesTable, Key: { deviceId } }))).Item!;
 
-    // 3. Proactive owner-token refresh & lost-response retry use refreshOpId without mutating Devices!
-    const ownerRefresh1 = await env.callApi({
-      method: 'POST',
-      path: '/v1/devices/refresh',
-      headers: { Authorization: `Bearer ${ownerToken0}` },
-      useGatewayAuthorizer: true,
-      body: { refreshOpId: 'owner-refresh-op-1' },
-    });
+    // 3. Owner refresh rotates only OwnerSessions, never Devices.
+    const ownerRefresh1 = await callRefresh(env, setup.body.ownerRefreshToken as string);
     expect(ownerRefresh1.statusCode).toBe(200);
     const ownerToken1 = ownerRefresh1.body.ownerToken as string;
     expect(ownerToken1).toBeTruthy();
     expect(ownerRefresh1.body.deviceToken).toBeUndefined();
 
-    // Retry lost owner refresh using previous ownerToken0 + identical refreshOpId -> succeeds without touching Devices.
     env.advanceSec(60);
-    const ownerRetry = await env.callApi({
-      method: 'POST',
-      path: '/v1/devices/refresh',
-      headers: { Authorization: `Bearer ${ownerToken0}` },
-      useGatewayAuthorizer: true,
-      body: { refreshOpId: 'owner-refresh-op-1' },
-    });
-    expect(ownerRetry.statusCode).toBe(200);
-    const ownerToken2 = ownerRetry.body.ownerToken as string;
+    const ownerRefresh2 = await callRefresh(env, ownerRefresh1.nextToken);
+    expect(ownerRefresh2.statusCode).toBe(200);
+    const ownerToken2 = ownerRefresh2.body.ownerToken as string;
     expect(ownerToken2).not.toBe(ownerToken1);
 
     const devAfterOwnerRefresh = (

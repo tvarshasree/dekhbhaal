@@ -143,6 +143,8 @@ class OutboxAndWorkerIntegrationTest {
             StoredCredentials(
                 deviceToken = "dev-tok-1",
                 deviceTokenExpiresAtMs = nowMs + 25L * 24 * 60 * 60 * 1000,
+                deviceRefreshToken = "d-1.device-refresh",
+                deviceRefreshExpiresAtMs = nowMs + 30L * 24 * 60 * 60 * 1000,
                 ownerToken = "own-tok-1",
                 ownerTokenExpiresAtMs = nowMs + 6L * 24 * 60 * 60 * 1000,
             ),
@@ -279,10 +281,10 @@ class OutboxAndWorkerIntegrationTest {
         assertEquals(1, repo.pendingEventCount())
         cipher.failRead = false
 
-        // Advance time past offline deviceToken expiry (> 30d) -> AuthPaused("TOKEN_EXPIRED"), event STILL preserved!
+        // Advance time past offline deviceToken and refresh-credential expiry (> 30d) -> AuthPaused("REFRESH_TOKEN_EXPIRED"), event STILL preserved!
         nowMs += 31L * 24 * 60 * 60 * 1000
         val expOutcome = processor.syncOnce()
-        assertEquals(OutboxSyncResult.AuthPaused("TOKEN_EXPIRED"), expOutcome)
+        assertEquals(OutboxSyncResult.AuthPaused("REFRESH_TOKEN_EXPIRED"), expOutcome)
         assertEquals(1, repo.pendingEventCount())
 
         // Re-authenticate with fresh token -> pending event uploads successfully!

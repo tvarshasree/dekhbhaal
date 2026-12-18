@@ -43,8 +43,13 @@ data class StoredCredentials(
     val ownerTokenExpiresAtMs: Long? = null,
     val pendingSetupIdempotencyKey: String? = null,
     val pendingSetupRecoverySecret: String? = null,
-    val pendingDeviceRefreshOpId: String? = null,
-    val pendingOwnerRefreshOpId: String? = null,
+    val deviceRefreshToken: String? = null,
+    val deviceRefreshExpiresAtMs: Long? = null,
+    val ownerRefreshToken: String? = null,
+    val ownerRefreshExpiresAtMs: Long? = null,
+    /** Next refresh credential, saved before it is sent so a lost response cannot lose it. */
+    val pendingDeviceRefreshToken: String? = null,
+    val pendingOwnerRefreshToken: String? = null,
 ) {
     fun tokenFor(scope: CredentialScope): String? = when (scope) {
         CredentialScope.DEVICE -> deviceToken
@@ -56,9 +61,19 @@ data class StoredCredentials(
         CredentialScope.OWNER -> ownerTokenExpiresAtMs
     }
 
-    fun pendingRefreshOpIdFor(scope: CredentialScope): String? = when (scope) {
-        CredentialScope.DEVICE -> pendingDeviceRefreshOpId
-        CredentialScope.OWNER -> pendingOwnerRefreshOpId
+    fun refreshTokenFor(scope: CredentialScope): String? = when (scope) {
+        CredentialScope.DEVICE -> deviceRefreshToken
+        CredentialScope.OWNER -> ownerRefreshToken
+    }
+
+    fun refreshExpiresAtFor(scope: CredentialScope): Long? = when (scope) {
+        CredentialScope.DEVICE -> deviceRefreshExpiresAtMs
+        CredentialScope.OWNER -> ownerRefreshExpiresAtMs
+    }
+
+    fun pendingRefreshTokenFor(scope: CredentialScope): String? = when (scope) {
+        CredentialScope.DEVICE -> pendingDeviceRefreshToken
+        CredentialScope.OWNER -> pendingOwnerRefreshToken
     }
 }
 
@@ -143,8 +158,6 @@ interface SecureCredentialStore {
     suspend fun updateCredentials(transform: (StoredCredentials) -> StoredCredentials): Result<StoredCredentials>
     suspend fun savePendingSetupRecovery(idempotencyKey: String, recoverySecret: String): Result<Unit>
     suspend fun clearPendingSetupRecovery(): Result<Unit>
-    suspend fun savePendingRefreshOpId(scope: CredentialScope, refreshOpId: String): Result<Unit>
-    suspend fun clearPendingRefreshOpId(scope: CredentialScope): Result<Unit>
     suspend fun quarantineCorruptedData(): Result<Unit>
 }
 
@@ -191,22 +204,6 @@ class KeystoreCredentialStore(
                 pendingSetupIdempotencyKey = null,
                 pendingSetupRecoverySecret = null,
             )
-        }.map { }
-
-    override suspend fun savePendingRefreshOpId(scope: CredentialScope, refreshOpId: String): Result<Unit> =
-        updateCredentials {
-            when (scope) {
-                CredentialScope.DEVICE -> it.copy(pendingDeviceRefreshOpId = refreshOpId)
-                CredentialScope.OWNER -> it.copy(pendingOwnerRefreshOpId = refreshOpId)
-            }
-        }.map { }
-
-    override suspend fun clearPendingRefreshOpId(scope: CredentialScope): Result<Unit> =
-        updateCredentials {
-            when (scope) {
-                CredentialScope.DEVICE -> it.copy(pendingDeviceRefreshOpId = null)
-                CredentialScope.OWNER -> it.copy(pendingOwnerRefreshOpId = null)
-            }
         }.map { }
 
     override suspend fun quarantineCorruptedData(): Result<Unit> = mutex.withLock {

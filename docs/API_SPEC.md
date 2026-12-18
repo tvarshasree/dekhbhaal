@@ -8,7 +8,7 @@
 ## 1. Conventions
 - **Auth:** `Authorization: Bearer <deviceToken>` on all routes except `POST /setup/shed` and `POST /caretakers/join`.
 - **Request ID:** every response includes the `x-request-id` header; error bodies repeat it.
-- **Idempotency:** writes from phones carry client-generated IDs (`eventId`, `incidentId`, `clientActionId`, `Idempotency-Key` on `setup/shed`, `refreshOpId` on `devices/refresh`). Retrying with the same ID returns the original outcome, never a duplicate. `pairing-code` and `caretakers/join` are not idempotent on retry after a lost response; see §4.2–4.3.
+- **Idempotency:** writes from phones carry client-generated IDs (`eventId`, `incidentId`, `clientActionId`, `Idempotency-Key` on `setup/shed`). Retrying with the same ID returns the original outcome, never a duplicate. `pairing-code` and `caretakers/join` are not idempotent on retry after a lost response; see §4.2–4.3.
 - **Versioning:** breaking changes go to `/v2`; new optional fields may appear at any time, and clients must ignore unknown fields.
 - **Payload limits:** 64 KB per request; `events/batch` ≤ 50 events.
 
@@ -35,7 +35,9 @@ Retry-After: (only on 429/503)
 |---|---|---|---|
 | 400 | `VALIDATION_FAILED` | no | Bug or bad input: mark the outbox row `REJECTED`, log it |
 | 401 | `UNAUTHENTICATED` | no | Missing/unknown token → re-setup/re-join |
-| 401 | `TOKEN_EXPIRED` | no | Expired → re-join (refresh isn't possible after expiry) |
+| 401 | `TOKEN_EXPIRED` | no | Access token expired → refresh with the refresh credential (§4.3) |
+| 401 | `REFRESH_TOKEN_INVALID` | no | Unknown or already used; after a lost response see §4.3, otherwise cloud access is lost |
+| 401 | `REFRESH_TOKEN_EXPIRED` | no | Cloud access is lost (§4.3); keep local data |
 | 401 | `TOKEN_ROTATED` | no | Old token used after the grace period → use the newest token; if none, re-join |
 | 401 | `TOKEN_REVOKED` | no | Device removed → stop workers, keep local data read-only, show re-join screen |
 | 403 | `FORBIDDEN_ROLE` | no | Wrong role for this route (e.g. shed device acknowledging) |
@@ -69,7 +71,7 @@ Roles: **SO** = `SHED_OWNER` (owner pairing/admin session authenticated via `Own
 | 4 | `GET /users/me` · `PATCH /users/me` | any | Profile (name) |
 | 5 | `GET /users/me/preferences` · `PATCH /users/me/preferences` | any | Language and general preferences |
 | 6 | `POST /devices/register-token` | CT | Register/replace the FCM token |
-| 7 | `POST /devices/refresh` | any | Concurrency-safe, idempotent token rotation (`refreshOpId`, §4.3) for either device/caretaker (`Devices`) or owner session (`OwnerSessions`) independently |
+| 7 | `POST /devices/refresh` | refresh credential | Single-use refresh-credential rotation (§4.3) for either device/caretaker (`Devices`) or owner session (`OwnerSessions`) independently |
 | 8 | `DELETE /devices/{deviceId}` | self, or SO for caretakers of the shed | Revoke a device |
 | 9 | `PATCH /caretakers/{caretakerId}/preferences` | that CT | Notification preferences (sound/vibration; SMS/email rejected as `VALIDATION_FAILED` "not available") |
 | 10 | `GET /sheds/{shedId}/caretakers` | any | List caretakers with rank, order, `notificationsEnabled` |
@@ -101,6 +103,8 @@ Idempotency-Key: <client-uuid>
   "farmId": "f-…", "shedId": "s-…", "userId": "u-…",
   "deviceId": "d-…", "deviceToken": "…(shown once)…", "tokenExpiresAt": "…(+30 d)",
   "ownerCredentialId": "o-…", "ownerToken": "…(shown once)…", "ownerTokenExpiresAt": "…(+7 d)",
+  "deviceRefreshToken": "d-….…(shown once)…", "deviceRefreshExpiresAt": "…(+90 d)",
+  "ownerRefreshToken": "o-….…(shown once)…", "ownerRefreshExpiresAt": "…(+30 d)",
   "alertPolicy": { … }
 }
 ```
@@ -117,6 +121,7 @@ POST /v1/caretakers/join
 { "pairingCode": "482913", "name": "Suresh", "language": "hi",
   "fcmToken": "…", "notificationsEnabled": true, "appVersion": "0.1.0" }
 → 201 { "caretakerId": "u-…", "deviceId": "d-…", "deviceToken": "…", "tokenExpiresAt": "…",
+        "deviceRefreshToken": "d-….…", "deviceRefreshExpiresAt": "…(+90 d)",
         "shedId": "s-1", "shedName": "Shed 1", "rank": "BACKUP", "backupOrder": 1 }
 Errors: 404 NOT_FOUND (unknown code; counts toward rate limit), 409 PAIRING_CODE_USED,
         410 PAIRING_CODE_EXPIRED, 429 RATE_LIMITED
@@ -184,8 +189,7 @@ The result is visible via `GET /incidents/{testId}/attempts`, and the app shows 
 | Timeout, DNS/TLS error, 500, 502, 503, 504 | Exponential backoff, 30 s initial, ×2, with WorkManager's jitter, capped by WorkManager (5 h). An immediate attempt also runs when connectivity returns |
 | 429 | Wait at least `Retry-After`, then continue the backoff |
 | 409 `CONFLICT` / 503 `DEPENDENCY_UNAVAILABLE` | Retry uncommitted `PENDING` events with backoff (committed events return `duplicate`) |
-| 401 `TOKEN_ROTATED` within grace | Use the newest stored token and retry once |
-| 401 `TOKEN_EXPIRED` / `TOKEN_REVOKED` / `UNAUTHENTICATED` | Pause workers; preserve all local `PENDING` Room events/incidents intact; re-join/re-auth screen |
+| Any 401 on a protected route | Refresh once (§4.3) and retry once. If the refresh fails for good: pause workers, preserve all local `PENDING` Room events/incidents intact, show the cloud access problem |
 | 400, 403, 404, 410 (except `CURSOR_EXPIRED`), 413 | Don't retry the item: mark it `REJECTED` with the code; retain for diagnostics |
 | 410 `CURSOR_EXPIRED` | Never mark pending outbox events `REJECTED` or discard them: trigger full `/sync` (without cursor) and preserve all `PENDING` outbox rows |
 | Batch upload | `accepted`/`duplicate` → mark `SYNCED`; `rejected` → mark `REJECTED` (no infinite retry); `409`/`503`/timeout → retry uncommitted events with same `eventId`s |
@@ -199,16 +203,17 @@ Ordering: the shed uploads the oldest events first (`occurredAt` defines event c
 - Valid recovery within 24 h (constant-time `recoverySecretHash` match, `recoverySuccessCount < 5`) atomically in **one `TransactWriteItems`** increments `recoverySuccessCount` and rotates **both** `Devices.currentTokenHash` and `OwnerSessions.currentTokenHash` only when **neither** is revoked; if either is revoked, the transaction rolls back with no partial rotation (`409 CONFLICT` / `401 TOKEN_REVOKED`). Past 24 h returns `410 SETUP_RECOVERY_EXPIRED`.
 - `caretakers/join` and `pairing-code` remain non-idempotent on lost responses (retry only on pre-send connection failure).
 
-### 4.3 Token refresh and rotation (device & owner sessions independent)
-`POST /devices/refresh` `{ "refreshOpId": "<client-uuid>" }`:
-- Authenticated caller type determines the sole record updated:
-  - **Device/caretaker caller (`Devices`, 30 d lifetime):** returns `200 { "deviceToken": "…new…", "tokenExpiresAt": "…" }`.
-  - **Owner session caller (`OwnerSessions`, 7 d lifetime):** returns `200 { "ownerToken": "…new…", "ownerTokenExpiresAt": "…" }`. Owner refresh updates **only** the `OwnerSessions` record (`currentTokenHash`, `previousTokenHash`, `previousTokenValidUntil`, `tokenVersion`, `lastRefreshOpId`, `tokenExpiresAt`) and **never** touches `Devices` hashes, `tokenVersion`, or grace deadlines (and vice versa).
-- Uses conditional `UpdateItem` checking `attribute_not_exists(revokedAt) AND tokenExpiresAt > :now AND tokenVersion = :v`.
-- **Called with `currentTokenHash`:** moves `currentTokenHash → previousTokenHash`, sets `previousTokenValidUntil = now + 5 min`, stores `lastRefreshOpId = refreshOpId`, writes new `currentTokenHash`, increments `tokenVersion`.
-- **Simultaneous refresh calls:** serialized on `tokenVersion`; a concurrent call with a different `refreshOpId` using `previousTokenHash` is rejected (`409 CONFLICT` / `401 TOKEN_ROTATED`) so a returned token is never invalidated.
-- **Retry of a lost refresh response:** retrying the **same `refreshOpId`** with `previousTokenHash` within the 5-minute grace window rotates `currentTokenHash` to a fresh token **without extending the original `previousTokenValidUntil` deadline**.
-- **Revocation:** overrides both `currentTokenHash` and `previousTokenHash` immediately in that credential's table (subject to the 60 s authorizer cache). Client persists the new token durably before discarding the old / clearing `pendingRefreshOpId`.
+### 4.3 Token refresh (refresh credential; device & owner sessions independent)
+`POST /devices/refresh` `{ "refreshToken": "<credentialId>.<secret>", "nextRefreshTokenHash": "<sha256 hex of the next secret>" }`
+- **No bearer auth.** The refresh credential alone authenticates. An access token, expired or not, cannot refresh.
+- Response: device/caretaker `{ deviceToken, tokenExpiresAt, deviceRefreshExpiresAt }`; owner `{ ownerToken, ownerTokenExpiresAt, ownerRefreshExpiresAt }`.
+- **Lifetimes:** access 30 d (device/caretaker) and 7 d (owner); refresh 90 d and 30 d, renewed on each rotation.
+- **Single use:** the phone generates the next secret (32 random bytes), saves it in Keystore-backed storage and sends only its hash. The server swaps it in with one conditional update (hash matches, not revoked, not expired). Reuse is rejected and logged; it does not revoke the credential.
+- **Lost response:** the phone retries with the credential it holds. On `REFRESH_TOKEN_INVALID` with a pending secret saved, the earlier rotation succeeded, so the pending secret is the current one and is used to rotate again. This produces one `refresh_token_reused` log entry.
+- The replaced access token stays usable for 5 minutes (never past its own expiry) for requests in flight.
+- **Revocation:** `revokedAt` on the record blocks both the access and the refresh credential (subject to the 60 s authorizer cache).
+
+> **Unresolved:** an existing shed cannot regain cloud access if its refresh credential expires, is revoked or is lost with Keystore data. There is no recovery route until its API and security design are approved.
 
 ### 4.4 Server-side
 - DynamoDB transaction conflicts (`TransactionCanceled` on `syncSeq`): up to 5 retries with jitter, then `409 CONFLICT`.

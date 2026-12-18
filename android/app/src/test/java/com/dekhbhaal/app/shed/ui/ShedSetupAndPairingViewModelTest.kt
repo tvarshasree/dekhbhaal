@@ -102,7 +102,9 @@ class ShedSetupAndPairingViewModelTest {
                 """{
                   "farmId":"f-1","shedId":"s-1","userId":"u-1",
                   "deviceId":"d-1","deviceToken":"dev-tok","tokenExpiresAt":"2030-01-01T00:00:00Z",
-                  "ownerCredentialId":"o-1","ownerToken":"own-tok","ownerTokenExpiresAt":"2030-01-01T00:00:00Z"
+                  "ownerCredentialId":"o-1","ownerToken":"own-tok","ownerTokenExpiresAt":"2030-01-01T00:00:00Z",
+                  "deviceRefreshToken":"d-1.devsecret","deviceRefreshExpiresAt":"2030-02-01T00:00:00Z",
+                  "ownerRefreshToken":"o-1.ownsecret","ownerRefreshExpiresAt":"2030-02-01T00:00:00Z"
                 }""",
             ),
         )

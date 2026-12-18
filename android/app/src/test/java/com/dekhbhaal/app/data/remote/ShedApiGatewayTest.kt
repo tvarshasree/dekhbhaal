@@ -6,6 +6,9 @@ import com.dekhbhaal.app.core.KeystoreCipher
 import com.dekhbhaal.app.core.StoredCredentials
 import com.dekhbhaal.app.data.prefs.InMemoryPreferencesDataStore
 import com.dekhbhaal.app.data.prefs.SettingsStore
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -86,7 +89,9 @@ class ShedApiGatewayTest {
                 """{
                   "farmId":"f-1","shedId":"s-1","userId":"u-1",
                   "deviceId":"d-1","deviceToken":"dev-tok-1","tokenExpiresAt":"2030-01-01T00:00:00Z",
-                  "ownerCredentialId":"o-1","ownerToken":"own-tok-1","ownerTokenExpiresAt":"2030-01-01T00:00:00Z"
+                  "ownerCredentialId":"o-1","ownerToken":"own-tok-1","ownerTokenExpiresAt":"2030-01-01T00:00:00Z",
+                  "deviceRefreshToken":"d-1.devsecret","deviceRefreshExpiresAt":"2030-02-01T00:00:00Z",
+                  "ownerRefreshToken":"o-1.ownsecret","ownerRefreshExpiresAt":"2030-02-01T00:00:00Z"
                 }""",
             ),
         )
@@ -101,61 +106,124 @@ class ShedApiGatewayTest {
         assertEquals("dev-tok-1", afterSuccess.deviceToken)
         assertEquals("own-tok-1", afterSuccess.ownerToken)
         assertNull(afterSuccess.pendingSetupRecoverySecret)
+        assertEquals("d-1.devsecret", afterSuccess.deviceRefreshToken)
+        assertEquals("o-1.ownsecret", afterSuccess.ownerRefreshToken)
         assertEquals("o-1", settingsStore.settings.first().ownerCredentialId)
     }
 
+    private val now = 1_700_000_000_000L
+    private val day = 24L * 60 * 60 * 1000
+
+    private fun expiredDeviceCredentials() = StoredCredentials(
+        deviceToken = "dev-tok-0",
+        deviceTokenExpiresAtMs = now - day,
+        deviceRefreshToken = "d-1.refresh0",
+        deviceRefreshExpiresAtMs = now + 60 * day,
+        ownerToken = "own-tok-0",
+        ownerTokenExpiresAtMs = now + 5 * day,
+        ownerRefreshToken = "o-1.ownrefresh0",
+        ownerRefreshExpiresAtMs = now + 20 * day,
+    )
+
+    private fun refreshed(token: String) = MockResponse().setResponseCode(200).setBody(
+        """{"deviceToken":"$token","tokenExpiresAt":"2030-01-01T00:00:00Z","deviceRefreshExpiresAt":"2030-02-01T00:00:00Z"}""",
+    )
+
+    private fun denied(code: String) =
+        MockResponse().setResponseCode(401).setBody("""{"error":{"code":"$code"}}""")
+
+    private fun sha256(value: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private suspend fun store(credentials: StoredCredentials) =
+        KeystoreCredentialStore(InMemoryPreferencesDataStore(), PassThroughTestCipher())
+            .also { it.saveCredentials(credentials).getOrThrow() }
+
     @Test
-    fun lostRefreshResponseRetriesSameRefreshOpIdAndKeepsOwnerAndDeviceTokensIndependent() = runTest {
-        val nowMs = 1_700_000_000_000L
-        val settingsStore = SettingsStore(InMemoryPreferencesDataStore())
-        val credStore = KeystoreCredentialStore(InMemoryPreferencesDataStore(), PassThroughTestCipher())
-        // Put OWNER token within < 2d lead time so proactive refresh fires; keep DEVICE token healthy (+20d).
-        credStore.saveCredentials(
-            StoredCredentials(
-                deviceToken = "dev-tok-orig",
-                deviceTokenExpiresAtMs = nowMs + 20L * 24 * 60 * 60 * 1000,
-                ownerToken = "own-tok-0",
-                ownerTokenExpiresAtMs = nowMs + 60L * 60 * 1000,
-            ),
-        ).getOrThrow()
+    fun expiredAccessTokenIsRenewedWithTheRefreshCredentialOnly() = runTest {
+        val credStore = store(expiredDeviceCredentials())
+        val gw = gateway(SettingsStore(InMemoryPreferencesDataStore()), credStore, now)
+        server.enqueue(refreshed("dev-tok-1"))
 
-        val gw = gateway(settingsStore, credStore, nowMs)
+        assertTrue(gw.proactiveRefreshIfNeeded(CredentialScope.DEVICE) is RefreshOutcome.Success)
 
-        // First owner refresh response is lost; retry uses same refreshOpId and previous ownerToken!
+        val request = server.takeRequest()
+        assertNull(request.getHeader("Authorization"))
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("d-1.refresh0"))
+        val after = credStore.readCredentials().getOrThrow()
+        assertTrue(body.contains(sha256(after.deviceRefreshToken!!.substringAfter('.'))))
+        assertEquals("dev-tok-1", after.deviceToken)
+        assertNull(after.pendingDeviceRefreshToken)
+        assertEquals("own-tok-0", after.ownerToken)
+        assertEquals("o-1.ownrefresh0", after.ownerRefreshToken)
+    }
+
+    @Test
+    fun unsentRefreshKeepsTheSameNextCredentialForTheRetry() = runTest {
+        val credStore = store(expiredDeviceCredentials())
+        val gw = gateway(SettingsStore(InMemoryPreferencesDataStore()), credStore, now)
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(refreshed("dev-tok-1"))
+
+        assertTrue(gw.proactiveRefreshIfNeeded(CredentialScope.DEVICE) is RefreshOutcome.TransientFailure)
+        val pending = credStore.readCredentials().getOrThrow().pendingDeviceRefreshToken
+        assertNotNull(pending)
+        assertTrue(gw.proactiveRefreshIfNeeded(CredentialScope.DEVICE) is RefreshOutcome.Success)
+
+        assertEquals(server.takeRequest().body.readUtf8(), server.takeRequest().body.readUtf8())
+        assertEquals(pending, credStore.readCredentials().getOrThrow().deviceRefreshToken)
+    }
+
+    @Test
+    fun lostResponseAfterServerRotatedRecoversWithThePendingCredential() = runTest {
+        val credStore = store(expiredDeviceCredentials())
+        val gw = gateway(SettingsStore(InMemoryPreferencesDataStore()), credStore, now)
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(denied("REFRESH_TOKEN_INVALID"))
+        server.enqueue(refreshed("dev-tok-2"))
+
+        gw.proactiveRefreshIfNeeded(CredentialScope.DEVICE)
+        val pending = credStore.readCredentials().getOrThrow().pendingDeviceRefreshToken!!
+        assertTrue(gw.proactiveRefreshIfNeeded(CredentialScope.DEVICE) is RefreshOutcome.Success)
+
+        server.takeRequest()
+        server.takeRequest()
+        assertTrue(server.takeRequest().body.readUtf8().contains(pending))
+        assertEquals("dev-tok-2", credStore.readCredentials().getOrThrow().deviceToken)
+    }
+
+    @Test
+    fun concurrentRefreshSpendsTheCredentialOnce() = runTest {
+        val credStore = store(expiredDeviceCredentials())
+        val gw = gateway(SettingsStore(InMemoryPreferencesDataStore()), credStore, now)
+        server.enqueue(refreshed("dev-tok-1"))
+
+        coroutineScope {
+            listOf(
+                async { gw.proactiveRefreshIfNeeded(CredentialScope.DEVICE) },
+                async { gw.proactiveRefreshIfNeeded(CredentialScope.DEVICE) },
+            ).awaitAll()
+        }
+
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun deadRefreshCredentialPausesUploadAndOwnerSuccessDoesNotHideIt() = runTest {
+        val settingsStore = SettingsStore(InMemoryPreferencesDataStore())
+        val gw = gateway(settingsStore, store(expiredDeviceCredentials()), now)
+        server.enqueue(denied("TOKEN_REVOKED"))
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
-                """{"ownerToken":"own-tok-rotated","ownerTokenExpiresAt":"2030-01-01T00:00:00Z"}""",
-            ),
-        )
-        server.enqueue(
-            MockResponse().setResponseCode(201).setBody(
-                """{"code":"482913","expiresAt":"2030-01-01T00:15:00Z","rank":"PRIMARY"}""",
+                """{"ownerToken":"own-1","ownerTokenExpiresAt":"2030-01-01T00:00:00Z","ownerRefreshExpiresAt":"2030-02-01T00:00:00Z"}""",
             ),
         )
 
-        val fail1 = gw.proactiveRefreshIfNeeded(CredentialScope.OWNER)
-        assertTrue(fail1 is RefreshOutcome.TransientFailure)
-        val pendingOpId = credStore.readCredentials().getOrThrow().pendingOwnerRefreshOpId
-        assertNotNull(pendingOpId)
+        assertEquals(BatchUploadOutcome.AuthRequired("TOKEN_REVOKED"), gw.uploadPendingBatch("s-1", emptyList()))
+        assertTrue(gw.proactiveRefreshIfNeeded(CredentialScope.OWNER, force = true) is RefreshOutcome.Success)
 
-        val pairing = gw.createPairingCode("s-1", "PRIMARY")
-        assertTrue(pairing is PairingCodeOutcome.Success)
-
-        val refreshReq1 = server.takeRequest()
-        val refreshReq2 = server.takeRequest()
-        val pairingReq = server.takeRequest()
-
-        assertEquals("Bearer own-tok-0", refreshReq1.getHeader("Authorization"))
-        assertEquals("Bearer own-tok-0", refreshReq2.getHeader("Authorization"))
-        assertEquals(refreshReq1.body.readUtf8(), refreshReq2.body.readUtf8())
-        // Pairing request uses refreshed ownerToken, never deviceToken!
-        assertEquals("Bearer own-tok-rotated", pairingReq.getHeader("Authorization"))
-
-        val updatedCreds = credStore.readCredentials().getOrThrow()
-        assertEquals("dev-tok-orig", updatedCreds.deviceToken)
-        assertEquals("own-tok-rotated", updatedCreds.ownerToken)
-        assertNull(updatedCreds.pendingOwnerRefreshOpId)
+        assertEquals("TOKEN_REVOKED", settingsStore.settings.first().reauthReason)
     }
 
     @Test

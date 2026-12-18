@@ -26,7 +26,6 @@ interface DekhBhaalApi {
 
     @POST("devices/refresh")
     suspend fun refreshToken(
-        @Header("Authorization") authorization: String,
         @Body request: RefreshDeviceRequest,
     ): Response<RefreshTokenResponse>
 

@@ -1,168 +1,146 @@
-import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { GetCommand, UpdateCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import type { CredentialRecord } from '../handlers/authorizer';
-import type { AuthContext } from '../lib/authz';
 import type { BackendConfig } from '../lib/config';
-import { newBearerToken, sha256Hex } from '../lib/crypto';
+import { newBearerToken, sha256Hex, timingSafeEqualHex } from '../lib/crypto';
 import { ApiError, jsonResponse } from '../lib/errors';
+import { defaultLogger, type RedactingLogger } from '../lib/logger';
+import { DEVICE_REFRESH_LIFETIME_SECONDS, OWNER_REFRESH_LIFETIME_SECONDS, parseRefreshToken } from '../lib/refresh';
 import { parseJsonBody, requireNonEmptyString } from '../lib/validation';
 import { OWNER_TOKEN_LIFETIME_MS, TOKEN_LIFETIME_MS } from './setup';
 
+/** How long the replaced access token stays usable, for requests already in flight. */
 export const REFRESH_GRACE_SECONDS = 5 * 60;
 
 export interface DevicesDeps {
   doc: DynamoDBDocumentClient;
   config: BackendConfig;
+  logger?: RedactingLogger;
   nowMs?: () => number;
 }
 
-interface RefreshTargetSpec {
-  tableName: string;
-  key: Record<string, string>;
-  lifetimeMs: number;
-  lastActivityAttr: 'lastSeenAt' | 'lastUsedAt';
-  buildBody: (token: string, expiresAt: string) => Record<string, string>;
-}
-
-function targetForAuth(auth: AuthContext, config: BackendConfig): RefreshTargetSpec {
-  if (auth.tokenScope === 'SHED_OWNER') {
-    const credId = auth.ownerCredentialId ?? auth.deviceId;
+function targetFor(credentialId: string, config: BackendConfig) {
+  if (credentialId.startsWith('o-')) {
     return {
       tableName: config.ownerSessionsTable,
-      key: { ownerCredentialId: credId },
+      key: { ownerCredentialId: credentialId },
       lifetimeMs: OWNER_TOKEN_LIFETIME_MS,
+      refreshLifetimeSeconds: OWNER_REFRESH_LIFETIME_SECONDS,
       lastActivityAttr: 'lastUsedAt',
-      buildBody: (token, expiresAt) => ({ ownerToken: token, ownerTokenExpiresAt: expiresAt }),
+      buildBody: (token: string, expiresAt: string, refreshExpiresAt: string) => ({
+        ownerToken: token,
+        ownerTokenExpiresAt: expiresAt,
+        ownerRefreshExpiresAt: refreshExpiresAt,
+      }),
     };
   }
   return {
     tableName: config.devicesTable,
-    key: { deviceId: auth.deviceId },
+    key: { deviceId: credentialId },
     lifetimeMs: TOKEN_LIFETIME_MS,
+    refreshLifetimeSeconds: DEVICE_REFRESH_LIFETIME_SECONDS,
     lastActivityAttr: 'lastSeenAt',
-    buildBody: (token, expiresAt) => ({ deviceToken: token, tokenExpiresAt: expiresAt }),
+    buildBody: (token: string, expiresAt: string, refreshExpiresAt: string) => ({
+      deviceToken: token,
+      tokenExpiresAt: expiresAt,
+      deviceRefreshExpiresAt: refreshExpiresAt,
+    }),
   };
 }
 
+function invalidRefreshToken(): ApiError {
+  return new ApiError(401, 'REFRESH_TOKEN_INVALID', 'Refresh token is not valid.');
+}
+
 /**
- * Concurrency-safe, idempotent token rotation.
- * Handles `Devices` (SHED_DEVICE / CARETAKER) and `OwnerSessions` (SHED_OWNER) completely independently.
- * - Requires `refreshOpId`.
- * - Owner refresh mutates only `OwnerSessions`, never touching `Devices` hashes, versions, or grace deadlines.
- * - Simultaneous requests with different `refreshOpId`s cannot overwrite an already-returned token.
- * - Retrying the same `refreshOpId` with `previousTokenHash` within grace rotates `currentTokenHash`
- *   without extending the original `previousTokenValidUntil` deadline.
+ * Single-use refresh rotation, authenticated by the refresh credential alone (no bearer access token).
+ * The client generates the next secret and sends only its hash, so a lost response never requires
+ * accepting a consumed credential: the client retries with the secret it already holds.
+ * `Devices` and `OwnerSessions` records rotate independently.
  */
 export async function handleRefreshDevice(
   event: APIGatewayProxyEventV2,
-  auth: AuthContext,
   requestId: string,
   deps: DevicesDeps,
 ): Promise<APIGatewayProxyStructuredResultV2> {
+  const logger = deps.logger ?? defaultLogger;
   const body = parseJsonBody(event);
-  const refreshOpId = requireNonEmptyString(body.refreshOpId, 'refreshOpId', 128);
+  const refreshToken = requireNonEmptyString(body.refreshToken, 'refreshToken', 200);
+  const nextHash = requireNonEmptyString(body.nextRefreshTokenHash, 'nextRefreshTokenHash', 64);
+  if (!/^[0-9a-f]{64}$/.test(nextHash)) {
+    throw new ApiError(400, 'VALIDATION_FAILED', 'nextRefreshTokenHash must be a SHA-256 hex digest.', false, {
+      field: 'nextRefreshTokenHash',
+    });
+  }
+  const parsed = parseRefreshToken(refreshToken);
+  if (!parsed) throw invalidRefreshToken();
 
   const nowMs = (deps.nowMs ?? Date.now)();
   const nowEpoch = Math.floor(nowMs / 1000);
-  const nowIso = new Date(nowMs).toISOString();
-  const target = targetForAuth(auth, deps.config);
+  const target = targetFor(parsed.credentialId, deps.config);
 
   const res = await deps.doc.send(
-    new GetCommand({
-      TableName: target.tableName,
-      Key: target.key,
-    }),
+    new GetCommand({ TableName: target.tableName, Key: target.key, ConsistentRead: true }),
   );
   const record = res.Item as CredentialRecord | undefined;
-  if (!record) {
-    throw new ApiError(401, 'UNAUTHENTICATED', 'Credential not found.');
+  const presentedHash = sha256Hex(parsed.secret);
+  // Verify the secret before reporting anything about the credential's state.
+  if (!record?.refreshTokenHash || !timingSafeEqualHex(presentedHash, record.refreshTokenHash)) {
+    if (record?.previousRefreshTokenHash === presentedHash) {
+      logger.warn('refresh_token_reused', { credentialId: parsed.credentialId, shedId: record.shedId });
+    }
+    throw invalidRefreshToken();
   }
   if (record.revokedAt) {
     throw new ApiError(401, 'TOKEN_REVOKED', 'Credential has been revoked.');
   }
-  if (Date.parse(record.tokenExpiresAt) <= nowMs) {
-    throw new ApiError(401, 'TOKEN_EXPIRED', 'Token has expired.');
+  if ((record.refreshExpiresAt ?? 0) <= nowEpoch) {
+    throw new ApiError(401, 'REFRESH_TOKEN_EXPIRED', 'Refresh token has expired.');
+  }
+  if (nextHash === record.refreshTokenHash) {
+    throw new ApiError(400, 'VALIDATION_FAILED', 'The next refresh token must differ.', false, {
+      field: 'nextRefreshTokenHash',
+    });
   }
 
   const newToken = newBearerToken();
-  const newHash = sha256Hex(newToken);
   const newExpiresAt = new Date(nowMs + target.lifetimeMs).toISOString();
+  const refreshExpiresAtEpoch = nowEpoch + target.refreshLifetimeSeconds;
 
-  if (auth.tokenMatchType === 'CURRENT') {
-    if (record.currentTokenHash !== auth.matchedTokenHash) {
-      throw new ApiError(409, 'CONFLICT', 'Token state changed concurrently.', true);
-    }
-    if (record.lastRefreshOpId === refreshOpId) {
-      throw new ApiError(409, 'CONFLICT', 'Refresh operation already completed with the current token.', false);
-    }
+  // An expired access token must not come back to life as the "previous" token.
+  const oldExpiryEpoch = Math.floor(Date.parse(record.tokenExpiresAt) / 1000);
+  const keepPrevious = oldExpiryEpoch > nowEpoch;
 
-    const graceUntil = nowEpoch + REFRESH_GRACE_SECONDS;
-    try {
-      await deps.doc.send(
-        new UpdateCommand({
-          TableName: target.tableName,
-          Key: target.key,
-          UpdateExpression: `SET previousTokenHash = :prevHash, previousTokenValidUntil = :graceUntil, currentTokenHash = :newHash, tokenExpiresAt = :newExp, lastRefreshOpId = :opId, tokenVersion = tokenVersion + :one, ${target.lastActivityAttr} = :nowIso`,
-          ConditionExpression:
-            'attribute_not_exists(revokedAt) AND currentTokenHash = :prevHash AND tokenVersion = :ver',
-          ExpressionAttributeValues: {
-            ':prevHash': auth.matchedTokenHash,
-            ':graceUntil': graceUntil,
-            ':newHash': newHash,
-            ':newExp': newExpiresAt,
-            ':opId': refreshOpId,
-            ':one': 1,
-            ':nowIso': nowIso,
-            ':ver': record.tokenVersion,
-          },
-        }),
-      );
-    } catch (err) {
-      if (
-        err instanceof ConditionalCheckFailedException ||
-        (err as { name?: string })?.name === 'ConditionalCheckFailedException'
-      ) {
-        throw new ApiError(409, 'CONFLICT', 'Concurrent token refresh lost.', true);
-      }
-      throw err;
-    }
-
-    return jsonResponse(200, target.buildBody(newToken, newExpiresAt), requestId);
-  }
-
-  // auth.tokenMatchType === 'PREVIOUS': only valid for retrying the exact same lost refreshOpId within original grace.
-  const graceDeadline = record.previousTokenValidUntil ?? 0;
-  if (nowEpoch > graceDeadline) {
-    throw new ApiError(401, 'TOKEN_ROTATED', 'Previous token grace window expired.');
-  }
-  if (record.lastRefreshOpId !== refreshOpId) {
-    throw new ApiError(
-      409,
-      'CONFLICT',
-      'A newer refresh operation already succeeded; cannot invalidate its token with an old token.',
-      false,
-    );
-  }
+  const set = [
+    'currentTokenHash = :newHash',
+    'tokenExpiresAt = :newExp',
+    'refreshTokenHash = :nextRefresh',
+    'previousRefreshTokenHash = :usedRefresh',
+    'refreshExpiresAt = :refreshExp',
+    'tokenVersion = tokenVersion + :one',
+    `${target.lastActivityAttr} = :nowIso`,
+    ...(keepPrevious ? ['previousTokenHash = currentTokenHash', 'previousTokenValidUntil = :graceUntil'] : []),
+  ];
 
   try {
     await deps.doc.send(
       new UpdateCommand({
         TableName: target.tableName,
         Key: target.key,
-        // Never extend previousTokenValidUntil on retry.
-        UpdateExpression: `SET currentTokenHash = :newHash, tokenExpiresAt = :newExp, tokenVersion = tokenVersion + :one, ${target.lastActivityAttr} = :nowIso`,
+        UpdateExpression: `SET ${set.join(', ')}${keepPrevious ? '' : ' REMOVE previousTokenHash, previousTokenValidUntil'}`,
         ConditionExpression:
-          'attribute_not_exists(revokedAt) AND previousTokenHash = :prevHash AND previousTokenValidUntil >= :nowEpoch AND lastRefreshOpId = :opId AND tokenVersion = :ver',
+          'attribute_not_exists(revokedAt) AND refreshTokenHash = :usedRefresh AND refreshExpiresAt > :nowEpoch',
         ExpressionAttributeValues: {
-          ':newHash': newHash,
+          ':newHash': sha256Hex(newToken),
           ':newExp': newExpiresAt,
+          ':nextRefresh': nextHash,
+          ':usedRefresh': presentedHash,
+          ':refreshExp': refreshExpiresAtEpoch,
           ':one': 1,
-          ':nowIso': nowIso,
-          ':prevHash': auth.matchedTokenHash,
+          ':nowIso': new Date(nowMs).toISOString(),
           ':nowEpoch': nowEpoch,
-          ':opId': refreshOpId,
-          ':ver': record.tokenVersion,
+          ...(keepPrevious ? { ':graceUntil': Math.min(nowEpoch + REFRESH_GRACE_SECONDS, oldExpiryEpoch) } : {}),
         },
       }),
     );
@@ -171,10 +149,15 @@ export async function handleRefreshDevice(
       err instanceof ConditionalCheckFailedException ||
       (err as { name?: string })?.name === 'ConditionalCheckFailedException'
     ) {
-      throw new ApiError(409, 'CONFLICT', 'Concurrent token refresh retry conflicted.', true);
+      // Another request consumed (or revoked) this credential first.
+      throw invalidRefreshToken();
     }
     throw err;
   }
 
-  return jsonResponse(200, target.buildBody(newToken, newExpiresAt), requestId);
+  return jsonResponse(
+    200,
+    target.buildBody(newToken, newExpiresAt, new Date(refreshExpiresAtEpoch * 1000).toISOString()),
+    requestId,
+  );
 }

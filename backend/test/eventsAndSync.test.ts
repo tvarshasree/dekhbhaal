@@ -2,12 +2,14 @@ import { GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SHED_CHANGES_RETENTION_SECONDS, signPageToken } from '../src/lib/cursor';
 import { createTestEnv, type TestEnv } from './helpers/ddbTestEnv';
+import { callRefresh } from './helpers/refresh';
 
 describe('P0-4 Event Ingestion, Out-of-Order Placeholders, Partial Batches, and Cursor Sync', () => {
   let env: TestEnv;
   let shedId: string;
   let ownerToken: string;
   let caretakerToken: string;
+  let caretakerRefreshToken: string;
 
   beforeAll(async () => {
     env = await createTestEnv();
@@ -35,6 +37,7 @@ describe('P0-4 Event Ingestion, Out-of-Order Placeholders, Partial Batches, and 
     });
     expect(joinRes.statusCode).toBe(201);
     caretakerToken = joinRes.body.deviceToken as string;
+    caretakerRefreshToken = joinRes.body.deviceRefreshToken as string;
   });
 
   afterAll(async () => {
@@ -480,13 +483,7 @@ describe('P0-4 Event Ingestion, Out-of-Order Placeholders, Partial Batches, and 
     // then advance 11 more days (31 days since cursor1 was emitted): DynamoDB Local still retains ShedChanges physically,
     // yet handleSyncChanges enforces retained-history age and returns 410 CURSOR_EXPIRED!
     env.advanceSec(SHED_CHANGES_RETENTION_SECONDS - 10 * 24 * 60 * 60);
-    const refreshed = await env.callApi({
-      method: 'POST',
-      path: '/v1/devices/refresh',
-      headers: { Authorization: `Bearer ${caretakerToken}` },
-      useGatewayAuthorizer: true,
-      body: { refreshOpId: 'sync-cursor-expiry-refresh' },
-    });
+    const refreshed = await callRefresh(env, caretakerRefreshToken);
     expect(refreshed.statusCode).toBe(200);
     caretakerToken = refreshed.body.deviceToken as string;
 

@@ -5,10 +5,13 @@ import com.dekhbhaal.app.core.SecureCredentialStore
 import com.dekhbhaal.app.core.StoredCredentials
 import com.dekhbhaal.app.data.prefs.SettingsStore
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import retrofit2.Response
 import java.io.IOException
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -69,6 +72,7 @@ class ShedApiGateway(
     private val json: Json = DekhBhaalApiFactory.defaultJson,
 ) {
     private val random = SecureRandom()
+    private val refreshMutex = Mutex()
 
     suspend fun completeSetupOrRecover(
         farmName: String,
@@ -141,6 +145,12 @@ class ShedApiGateway(
                     deviceTokenExpiresAtMs = deviceExpMs,
                     ownerToken = body.ownerToken,
                     ownerTokenExpiresAtMs = ownerExpMs,
+                    deviceRefreshToken = body.deviceRefreshToken,
+                    deviceRefreshExpiresAtMs = parseIsoMs(body.deviceRefreshExpiresAt),
+                    ownerRefreshToken = body.ownerRefreshToken,
+                    ownerRefreshExpiresAtMs = parseIsoMs(body.ownerRefreshExpiresAt),
+                    pendingDeviceRefreshToken = null,
+                    pendingOwnerRefreshToken = null,
                 )
             }.getOrElse {
                 settingsStore.setAuthErrorState("KEYSTORE_UNAVAILABLE", storageDegraded = true)
@@ -171,39 +181,42 @@ class ShedApiGateway(
         return SetupOutcome.ApiFailure(resp.code(), errorCode)
     }
 
+    /**
+     * Refreshes the access token when it is close to (or past) expiry, or when [force] is set.
+     * Serialized: a refresh credential is single-use, so two callers must never spend the same one.
+     *
+     * @param rejectedAccessToken the token a request just failed with; if another caller has already
+     * replaced it, the stored one is returned without spending a second credential.
+     */
     suspend fun proactiveRefreshIfNeeded(
         scope: CredentialScope,
         force: Boolean = false,
-    ): RefreshOutcome {
-        val creds = credentialStore.readCredentials().getOrElse {
-            settingsStore.setAuthErrorState("KEYSTORE_UNAVAILABLE", storageDegraded = true)
-            return RefreshOutcome.KeystoreUnavailable
-        }
+        rejectedAccessToken: String? = null,
+    ): RefreshOutcome = refreshMutex.withLock { refreshLocked(scope, force, rejectedAccessToken) }
 
-        val token = creds.tokenFor(scope)
-        val expiresAt = creds.expiresAtFor(scope)
-        if (token.isNullOrBlank() || expiresAt == null) {
-            return RefreshOutcome.AuthRequired("UNAUTHENTICATED")
+    private suspend fun refreshLocked(
+        scope: CredentialScope,
+        force: Boolean,
+        rejectedAccessToken: String?,
+    ): RefreshOutcome {
+        val creds = credentialStore.readCredentials().getOrElse { return keystoreFailure() }
+        val accessToken = creds.tokenFor(scope)
+        val accessExpiresAt = creds.expiresAtFor(scope) ?: 0L
+        if (rejectedAccessToken != null && accessToken != null && accessToken != rejectedAccessToken) {
+            return RefreshOutcome.Success(accessToken, accessExpiresAt)
         }
 
         val leadMs = when (scope) {
             CredentialScope.DEVICE -> DEVICE_REFRESH_LEAD_MS
             CredentialScope.OWNER -> OWNER_REFRESH_LEAD_MS
         }
-        val remainingMs = expiresAt - nowMs()
-        if (remainingMs <= 0L) {
-            settingsStore.setAuthErrorState("TOKEN_EXPIRED", storageDegraded = false)
-            return RefreshOutcome.AuthRequired("TOKEN_EXPIRED")
-        }
-        if (!force && remainingMs > leadMs) {
+        if (!force && accessToken != null && accessExpiresAt - nowMs() > leadMs) {
             return RefreshOutcome.NotNeeded
         }
-
-        val refreshOpId = creds.pendingRefreshOpIdFor(scope) ?: UUID.randomUUID().toString().also { opId ->
-            credentialStore.savePendingRefreshOpId(scope, opId).getOrElse {
-                settingsStore.setAuthErrorState("KEYSTORE_UNAVAILABLE", storageDegraded = true)
-                return RefreshOutcome.KeystoreUnavailable
-            }
+        val current = creds.refreshTokenFor(scope)
+        if (current.isNullOrBlank()) return authFailure(scope, "UNAUTHENTICATED")
+        if ((creds.refreshExpiresAtFor(scope) ?: 0L) <= nowMs()) {
+            return authFailure(scope, "REFRESH_TOKEN_EXPIRED")
         }
 
         val api = try {
@@ -212,61 +225,104 @@ class ShedApiGateway(
             return RefreshOutcome.TransientFailure(null, t.message)
         }
 
+        // Saved before the first send, and reused until the server confirms a rotation.
+        val next = creds.pendingRefreshTokenFor(scope) ?: newRefreshToken(current).also {
+            savePendingRefresh(scope, current, it).getOrElse { return keystoreFailure() }
+        }
+
+        val outcome = spendRefreshToken(api, scope, current, next)
+        val lostResponse = creds.pendingRefreshTokenFor(scope) != null &&
+            outcome is RefreshOutcome.AuthRequired && outcome.errorCode == "REFRESH_TOKEN_INVALID"
+        if (!lostResponse) {
+            return if (outcome is RefreshOutcome.AuthRequired) authFailure(scope, outcome.errorCode) else outcome
+        }
+
+        // An earlier rotation succeeded but its response never arrived: the pending credential is now current.
+        val following = newRefreshToken(next)
+        savePendingRefresh(scope, next, following).getOrElse { return keystoreFailure() }
+        val retried = spendRefreshToken(api, scope, next, following)
+        return if (retried is RefreshOutcome.AuthRequired) authFailure(scope, retried.errorCode) else retried
+    }
+
+    private suspend fun spendRefreshToken(
+        api: DekhBhaalApi,
+        scope: CredentialScope,
+        current: String,
+        next: String,
+    ): RefreshOutcome {
         val resp = try {
-            api.refreshToken("Bearer $token", RefreshDeviceRequest(refreshOpId))
+            api.refreshToken(RefreshDeviceRequest(current, sha256Hex(next.substringAfter('.'))))
         } catch (io: IOException) {
-            // Keep pendingRefreshOpId for idempotent retry after lost response.
             return RefreshOutcome.TransientFailure(null, io.message)
         } catch (se: SerializationException) {
             return RefreshOutcome.TransientFailure(null, se.message)
         }
 
-        if (resp.isSuccessful) {
-            val body = resp.body() ?: return RefreshOutcome.TransientFailure(null, "INTERNAL")
-            val newToken = when (scope) {
-                CredentialScope.DEVICE -> body.deviceToken
-                CredentialScope.OWNER -> body.ownerToken
-            } ?: return RefreshOutcome.TransientFailure(null, "INTERNAL")
-            val newExpIso = when (scope) {
-                CredentialScope.DEVICE -> body.tokenExpiresAt
-                CredentialScope.OWNER -> body.ownerTokenExpiresAt
+        if (!resp.isSuccessful) {
+            val code = parseErrorCode(resp)
+            return if (resp.code() == 401 && code != null) {
+                RefreshOutcome.AuthRequired(code)
+            } else {
+                RefreshOutcome.TransientFailure(parseRetryAfterSeconds(resp), code ?: "INTERNAL")
             }
-            val newExpMs = parseIsoMs(newExpIso) ?: (nowMs() + when (scope) {
-                CredentialScope.DEVICE -> 30L * 24 * 60 * 60 * 1000
-                CredentialScope.OWNER -> 7L * 24 * 60 * 60 * 1000
-            })
-
-            credentialStore.updateCredentials { current ->
-                when (scope) {
-                    CredentialScope.DEVICE -> current.copy(
-                        deviceToken = newToken,
-                        deviceTokenExpiresAtMs = newExpMs,
-                        pendingDeviceRefreshOpId = null,
-                    )
-                    CredentialScope.OWNER -> current.copy(
-                        ownerToken = newToken,
-                        ownerTokenExpiresAtMs = newExpMs,
-                        pendingOwnerRefreshOpId = null,
-                    )
-                }
-            }.getOrElse {
-                settingsStore.setAuthErrorState("KEYSTORE_UNAVAILABLE", storageDegraded = true)
-                return RefreshOutcome.KeystoreUnavailable
-            }
-            settingsStore.setAuthErrorState(null, storageDegraded = false)
-            return RefreshOutcome.Success(newToken, newExpMs)
         }
 
-        val code = parseErrorCode(resp) ?: "INTERNAL"
-        if (resp.code() == 401) {
-            credentialStore.clearPendingRefreshOpId(scope)
-            if (scope == CredentialScope.DEVICE || code == "TOKEN_REVOKED") {
-                settingsStore.setAuthErrorState(code, storageDegraded = false)
+        val body = resp.body() ?: return RefreshOutcome.TransientFailure(null, "INTERNAL")
+        val owner = scope == CredentialScope.OWNER
+        val newToken = (if (owner) body.ownerToken else body.deviceToken)
+            ?: return RefreshOutcome.TransientFailure(null, "INTERNAL")
+        val newExpMs = parseIsoMs(if (owner) body.ownerTokenExpiresAt else body.tokenExpiresAt)
+            ?: return RefreshOutcome.TransientFailure(null, "INTERNAL")
+        val refreshExpMs = parseIsoMs(if (owner) body.ownerRefreshExpiresAt else body.deviceRefreshExpiresAt)
+            ?: return RefreshOutcome.TransientFailure(null, "INTERNAL")
+
+        credentialStore.updateCredentials {
+            if (owner) {
+                it.copy(
+                    ownerToken = newToken,
+                    ownerTokenExpiresAtMs = newExpMs,
+                    ownerRefreshToken = next,
+                    ownerRefreshExpiresAtMs = refreshExpMs,
+                    pendingOwnerRefreshToken = null,
+                )
+            } else {
+                it.copy(
+                    deviceToken = newToken,
+                    deviceTokenExpiresAtMs = newExpMs,
+                    deviceRefreshToken = next,
+                    deviceRefreshExpiresAtMs = refreshExpMs,
+                    pendingDeviceRefreshToken = null,
+                )
             }
-            return RefreshOutcome.AuthRequired(code)
-        }
-        return RefreshOutcome.TransientFailure(parseRetryAfterSeconds(resp), code)
+        }.getOrElse { return keystoreFailure() }
+        settingsStore.setAuthErrorState(null, storageDegraded = false, owner = owner)
+        return RefreshOutcome.Success(newToken, newExpMs)
     }
+
+    private suspend fun savePendingRefresh(scope: CredentialScope, current: String, next: String) =
+        credentialStore.updateCredentials {
+            when (scope) {
+                CredentialScope.DEVICE -> it.copy(deviceRefreshToken = current, pendingDeviceRefreshToken = next)
+                CredentialScope.OWNER -> it.copy(ownerRefreshToken = current, pendingOwnerRefreshToken = next)
+            }
+        }
+
+    private suspend fun keystoreFailure(): RefreshOutcome {
+        settingsStore.setAuthErrorState("KEYSTORE_UNAVAILABLE", storageDegraded = true)
+        return RefreshOutcome.KeystoreUnavailable
+    }
+
+    private suspend fun authFailure(scope: CredentialScope, code: String): RefreshOutcome {
+        settingsStore.setAuthErrorState(code, storageDegraded = false, owner = scope == CredentialScope.OWNER)
+        return RefreshOutcome.AuthRequired(code)
+    }
+
+    /** `<credentialId>.<32 random bytes>`, keeping the id of the credential it replaces. */
+    private fun newRefreshToken(previous: String): String =
+        previous.substringBefore('.') + "." + generateRecoverySecret()
+
+    private fun sha256Hex(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 
     suspend fun uploadPendingBatch(shedId: String, events: List<EventUploadDto>): BatchUploadOutcome {
         when (val refresh = proactiveRefreshIfNeeded(CredentialScope.DEVICE, force = false)) {
@@ -300,29 +356,24 @@ class ShedApiGateway(
 
         if (resp.code() == 401) {
             val code = parseErrorCode(resp) ?: "UNAUTHENTICATED"
-            if (code == "TOKEN_ROTATED") {
-                when (val recovered = proactiveRefreshIfNeeded(CredentialScope.DEVICE, force = true)) {
-                    is RefreshOutcome.Success -> {
-                        resp = try {
-                            api.uploadEventsBatch("Bearer ${recovered.token}", shedId, EventsBatchRequest(events))
-                        } catch (io: IOException) {
-                            return BatchUploadOutcome.RetryableFailure(null, io.message)
-                        } catch (se: SerializationException) {
-                            return BatchUploadOutcome.RetryableFailure(null, se.message)
-                        }
-                    }
-                    is RefreshOutcome.KeystoreUnavailable -> return BatchUploadOutcome.KeystoreUnavailable
-                    is RefreshOutcome.TransientFailure -> {
-                        return BatchUploadOutcome.RetryableFailure(recovered.retryAfterSeconds, recovered.errorCode)
-                    }
-                    else -> {
-                        settingsStore.setAuthErrorState(code, storageDegraded = false)
-                        return BatchUploadOutcome.AuthRequired(code)
+            when (val recovered = proactiveRefreshIfNeeded(CredentialScope.DEVICE, force = true, rejectedAccessToken = token)) {
+                is RefreshOutcome.Success -> {
+                    resp = try {
+                        api.uploadEventsBatch("Bearer ${recovered.token}", shedId, EventsBatchRequest(events))
+                    } catch (io: IOException) {
+                        return BatchUploadOutcome.RetryableFailure(null, io.message)
+                    } catch (se: SerializationException) {
+                        return BatchUploadOutcome.RetryableFailure(null, se.message)
                     }
                 }
-            } else {
-                settingsStore.setAuthErrorState(code, storageDegraded = false)
-                return BatchUploadOutcome.AuthRequired(code)
+                is RefreshOutcome.KeystoreUnavailable -> return BatchUploadOutcome.KeystoreUnavailable
+                is RefreshOutcome.TransientFailure -> {
+                    return BatchUploadOutcome.RetryableFailure(recovered.retryAfterSeconds, recovered.errorCode)
+                }
+                else -> {
+                    settingsStore.setAuthErrorState(code, storageDegraded = false)
+                    return BatchUploadOutcome.AuthRequired(code)
+                }
             }
         }
 
@@ -391,10 +442,23 @@ class ShedApiGateway(
             return HeartbeatOutcome.RetryableFailure(null, t.message)
         }
 
-        val resp = try {
+        var resp = try {
             api.postHeartbeat("Bearer $token", shedId, request)
         } catch (io: IOException) {
             return HeartbeatOutcome.RetryableFailure(null, io.message)
+        }
+        if (resp.code() == 401) {
+            val recovered = proactiveRefreshIfNeeded(CredentialScope.DEVICE, force = true, rejectedAccessToken = token)
+            if (recovered is RefreshOutcome.TransientFailure) {
+                return HeartbeatOutcome.RetryableFailure(recovered.retryAfterSeconds, recovered.errorCode)
+            }
+            if (recovered is RefreshOutcome.Success) {
+                resp = try {
+                    api.postHeartbeat("Bearer ${recovered.token}", shedId, request)
+                } catch (io: IOException) {
+                    return HeartbeatOutcome.RetryableFailure(null, io.message)
+                }
+            }
         }
 
         if (resp.isSuccessful) {
@@ -448,8 +512,11 @@ class ShedApiGateway(
             return PairingCodeOutcome.NetworkFailure(io.message ?: "Network error")
         }
 
-        if (resp.code() == 401 && parseErrorCode(resp) == "TOKEN_ROTATED") {
-            val recovered = proactiveRefreshIfNeeded(CredentialScope.OWNER, force = true)
+        if (resp.code() == 401) {
+            val recovered = proactiveRefreshIfNeeded(CredentialScope.OWNER, force = true, rejectedAccessToken = ownerToken)
+            if (recovered is RefreshOutcome.TransientFailure) {
+                return PairingCodeOutcome.NetworkFailure(recovered.errorCode ?: "Network error")
+            }
             if (recovered is RefreshOutcome.Success) {
                 resp = try {
                     api.createPairingCode(

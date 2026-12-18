@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { authenticateBearer } from '../src/handlers/authorizer';
 import { sha256Hex } from '../src/lib/crypto';
 import { createTestEnv, type TestEnv } from './helpers/ddbTestEnv';
+import { callRefresh } from './helpers/refresh';
 
 describe('P0-4 Setup, Recovery, Auth, Token Refresh, and Pairing', () => {
   let env: TestEnv;
@@ -192,7 +193,7 @@ describe('P0-4 Setup, Recovery, Auth, Token Refresh, and Pairing', () => {
     expect(sheds.Items?.length).toBe(2);
   });
 
-  it('handles simultaneous device refresh, idempotent previous-token retry, grace non-extension, and revocation', async () => {
+  it('handles access-token grace after refresh, and revocation', async () => {
     const setup = await env.callApi({
       method: 'POST',
       path: '/v1/setup/shed',
@@ -207,68 +208,15 @@ describe('P0-4 Setup, Recovery, Auth, Token Refresh, and Pairing', () => {
     const deviceId = setup.body.deviceId as string;
     const token0 = setup.body.deviceToken as string;
 
-    // Two concurrent refresh calls with different refreshOpIds -> 1 wins, 1 loses with 409 CONFLICT.
-    const [rA, rB] = await Promise.all([
-      env.callApi({
-        method: 'POST',
-        path: '/v1/devices/refresh',
-        headers: { Authorization: `Bearer ${token0}` },
-        useGatewayAuthorizer: true,
-        body: { refreshOpId: 'op-race-A' },
-      }),
-      env.callApi({
-        method: 'POST',
-        path: '/v1/devices/refresh',
-        headers: { Authorization: `Bearer ${token0}` },
-        useGatewayAuthorizer: true,
-        body: { refreshOpId: 'op-race-B' },
-      }),
-    ]);
+    const refreshed = await callRefresh(env, setup.body.deviceRefreshToken as string);
+    expect(refreshed.statusCode).toBe(200);
+    const tokenAfterRetry = refreshed.body.deviceToken as string;
+    const row = (await env.doc.send(new GetCommand({ TableName: env.config.devicesTable, Key: { deviceId } })))
+      .Item as { previousTokenValidUntil: number };
+    expect(row.previousTokenValidUntil).toBe(Math.floor(env.nowMs / 1000) + 300);
 
-    const sorted = [rA, rB].sort((a, b) => a.statusCode - b.statusCode);
-    expect(sorted[0].statusCode).toBe(200);
-    expect(sorted[1].statusCode).toBe(409);
-
-    const winnerOpId = rA.statusCode === 200 ? 'op-race-A' : 'op-race-B';
-    const loserOpId = rA.statusCode === 200 ? 'op-race-B' : 'op-race-A';
-    const winnerToken = sorted[0].body.deviceToken as string;
-
-    const beforeRetry = (
-      await env.doc.send(new GetCommand({ TableName: env.config.devicesTable, Key: { deviceId } }))
-    ).Item as { previousTokenValidUntil: number };
-    const originalGraceDeadline = beforeRetry.previousTokenValidUntil;
-
-    // Previous token CANNOT start a DIFFERENT refreshOpId.
-    const diffOpWithPrev = await env.callApi({
-      method: 'POST',
-      path: '/v1/devices/refresh',
-      headers: { Authorization: `Bearer ${token0}` },
-      useGatewayAuthorizer: true,
-      body: { refreshOpId: loserOpId },
-    });
-    expect(diffOpWithPrev.statusCode).toBe(409);
-
-    // Advance 60 seconds and retry the SAME refreshOpId with previous token (lost response recovery).
-    env.advanceSec(60);
-    const lostRetry = await env.callApi({
-      method: 'POST',
-      path: '/v1/devices/refresh',
-      headers: { Authorization: `Bearer ${token0}` },
-      useGatewayAuthorizer: true,
-      body: { refreshOpId: winnerOpId },
-    });
-    expect(lostRetry.statusCode).toBe(200);
-    const tokenAfterRetry = lostRetry.body.deviceToken as string;
-    expect(tokenAfterRetry).not.toBe(winnerToken);
-
-    // Grace deadline was NOT extended by the retry.
-    const afterRetry = (
-      await env.doc.send(new GetCommand({ TableName: env.config.devicesTable, Key: { deviceId } }))
-    ).Item as { previousTokenValidUntil: number };
-    expect(afterRetry.previousTokenValidUntil).toBe(originalGraceDeadline);
-
-    // Advance past original 5-minute grace window -> previous token is now rejected with TOKEN_ROTATED.
-    env.advanceSec(250);
+    // The replaced access token survives only the in-flight grace period.
+    env.advanceSec(310);
     await expect(
       authenticateBearer(`Bearer ${token0}`, {
         doc: env.doc,

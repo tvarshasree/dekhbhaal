@@ -163,35 +163,14 @@ describe('P0-4 Edge Cases: Validation, Concurrency, Chronological Sort, Sync Pag
       authenticateBearer('Bearer   ', { doc: env.doc, config: env.config, nowMs: () => env.nowMs }),
     ).rejects.toMatchObject({ statusCode: 401, code: 'UNAUTHENTICATED' });
 
-    // Missing refreshOpId -> 400.
-    const missingOp = await env.callApi({
+    // Refresh without a refresh credential -> 400.
+    const missingCredential = await env.callApi({
       method: 'POST',
       path: '/v1/devices/refresh',
       headers: { Authorization: `Bearer ${currentToken}` },
-      useGatewayAuthorizer: true,
       body: {},
     });
-    expect(missingOp.statusCode).toBe(400);
-
-    // Perform a refresh, then try reusing the same refreshOpId with the NEW current token -> 409.
-    const okRefresh = await env.callApi({
-      method: 'POST',
-      path: '/v1/devices/refresh',
-      headers: { Authorization: `Bearer ${currentToken}` },
-      useGatewayAuthorizer: true,
-      body: { refreshOpId: 'op-repeat-on-current' },
-    });
-    expect(okRefresh.statusCode).toBe(200);
-    const refreshedToken = okRefresh.body.deviceToken as string;
-
-    const repeatWithCurrent = await env.callApi({
-      method: 'POST',
-      path: '/v1/devices/refresh',
-      headers: { Authorization: `Bearer ${refreshedToken}` },
-      useGatewayAuthorizer: true,
-      body: { refreshOpId: 'op-repeat-on-current' },
-    });
-    expect(repeatWithCurrent.statusCode).toBe(409);
+    expect(missingCredential.statusCode).toBe(400);
 
     // Revoked device blocks setup recovery too.
     await env.doc.send(
@@ -232,10 +211,10 @@ describe('P0-4 Edge Cases: Validation, Concurrency, Chronological Sort, Sync Pag
     expect(gwExpired.context).toEqual({ authError: 'TOKEN_EXPIRED' });
     const gwExpiredApi = await env.callApi({
       method: 'POST',
-      path: '/v1/devices/refresh',
+      path: `/v1/sheds/${setupExp.body.shedId as string}/events/batch`,
       headers: { Authorization: `Bearer ${expToken}` },
       useGatewayAuthorizer: true,
-      body: { refreshOpId: 'expired-refresh-op' },
+      body: { events: [] },
     });
     expect(gwExpiredApi.statusCode).toBe(401);
     expect(gwExpiredApi.body).toMatchObject({ error: { code: 'TOKEN_EXPIRED' } });

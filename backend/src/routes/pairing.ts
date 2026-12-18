@@ -8,6 +8,7 @@ import { JoinRateLimiter } from '../lib/rateLimit';
 import { cancellationReasonsOf, runTransactionWithRetry } from '../lib/txn';
 import { ALLOWED_LANGUAGES, optionalString, parseJsonBody, requireNonEmptyString } from '../lib/validation';
 import { TOKEN_LIFETIME_MS } from './setup';
+import { DEVICE_REFRESH_LIFETIME_SECONDS, issueRefreshToken } from '../lib/refresh';
 
 export const PAIRING_CODE_TTL_SECONDS = 15 * 60;
 export const MAX_ACTIVE_PAIRING_CODES = 3;
@@ -214,6 +215,7 @@ export async function handleCaretakerJoin(
   const rawToken = newBearerToken();
   const tokenHash = sha256Hex(rawToken);
   const tokenExpiresAt = new Date(nowMs + TOKEN_LIFETIME_MS).toISOString();
+  const refresh = issueRefreshToken(deviceId, nowEpoch, DEVICE_REFRESH_LIFETIME_SECONDS);
 
   try {
     await runTransactionWithRetry(
@@ -261,6 +263,8 @@ export async function handleCaretakerJoin(
                     role: 'CARETAKER',
                     currentTokenHash: tokenHash,
                     tokenExpiresAt,
+                    refreshTokenHash: refresh.hash,
+                    refreshExpiresAt: refresh.expiresAtEpoch,
                     tokenVersion: 1,
                     ...(fcmToken ? { fcmToken } : {}),
                     appVersion,
@@ -295,6 +299,8 @@ export async function handleCaretakerJoin(
       deviceId,
       deviceToken: rawToken,
       tokenExpiresAt,
+      deviceRefreshToken: refresh.token,
+      deviceRefreshExpiresAt: refresh.expiresAt,
       shedId: codeItem.shedId,
       shedName: shed.shedName,
       rank: codeItem.rank,

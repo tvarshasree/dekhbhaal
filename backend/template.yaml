@@ -491,6 +491,9 @@ Resources:
         POST /caretakers/join:
           ThrottlingRateLimit: 2
           ThrottlingBurstLimit: 5
+        POST /devices/refresh:
+          ThrottlingRateLimit: 5
+          ThrottlingBurstLimit: 10
       Auth:
         DefaultAuthorizer: DeviceAuthorizer
         Authorizers:
@@ -573,6 +576,8 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /devices/refresh
             Method: POST
+            Auth:
+              Authorizer: NONE
         CreatePairingCode:
           Type: HttpApi
           Properties:

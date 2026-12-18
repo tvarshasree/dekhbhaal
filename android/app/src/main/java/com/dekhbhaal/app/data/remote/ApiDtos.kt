@@ -31,20 +31,27 @@ data class SetupShedResponse(
     val ownerCredentialId: String,
     val ownerToken: String,
     val ownerTokenExpiresAt: String,
+    val deviceRefreshToken: String,
+    val deviceRefreshExpiresAt: String,
+    val ownerRefreshToken: String,
+    val ownerRefreshExpiresAt: String,
     val alertPolicy: AlertPolicyDto? = null,
 )
 
 @Serializable
 data class RefreshDeviceRequest(
-    val refreshOpId: String,
+    val refreshToken: String,
+    val nextRefreshTokenHash: String,
 )
 
 @Serializable
 data class RefreshTokenResponse(
     val deviceToken: String? = null,
     val tokenExpiresAt: String? = null,
+    val deviceRefreshExpiresAt: String? = null,
     val ownerToken: String? = null,
     val ownerTokenExpiresAt: String? = null,
+    val ownerRefreshExpiresAt: String? = null,
 )
 
 @Serializable

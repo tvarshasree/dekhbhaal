@@ -125,7 +125,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
                 lastSyncedAtMs = prefs[KEY_LAST_SYNCED_AT],
                 lastHeartbeatSentAtMs = prefs[KEY_LAST_HEARTBEAT_AT],
                 syncCursor = prefs[KEY_SYNC_CURSOR],
-                reauthReason = prefs[KEY_REAUTH_REASON],
+                reauthReason = prefs[KEY_REAUTH_REASON] ?: prefs[KEY_OWNER_REAUTH_REASON],
                 credentialStorageDegraded = prefs[KEY_CREDENTIAL_STORAGE_DEGRADED] ?: false,
                 debugApiBaseUrl = prefs[KEY_DEBUG_API_BASE_URL],
             )
@@ -204,6 +204,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             prefs[KEY_DEVICE_ID] = deviceId
             prefs[KEY_OWNER_CREDENTIAL_ID] = ownerCredentialId
             prefs.remove(KEY_REAUTH_REASON)
+            prefs.remove(KEY_OWNER_REAUTH_REASON)
             prefs[KEY_CREDENTIAL_STORAGE_DEGRADED] = false
         }
     }
@@ -222,9 +223,11 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    suspend fun setAuthErrorState(reauthReason: String?, storageDegraded: Boolean = false) {
+    /** Device and owner failures are stored apart so that one recovering does not hide the other. */
+    suspend fun setAuthErrorState(reauthReason: String?, storageDegraded: Boolean = false, owner: Boolean = false) {
         dataStore.edit { prefs ->
-            if (reauthReason != null) prefs[KEY_REAUTH_REASON] = reauthReason else prefs.remove(KEY_REAUTH_REASON)
+            val key = if (owner) KEY_OWNER_REAUTH_REASON else KEY_REAUTH_REASON
+            if (reauthReason != null) prefs[key] = reauthReason else prefs.remove(key)
             prefs[KEY_CREDENTIAL_STORAGE_DEGRADED] = storageDegraded
         }
     }
@@ -258,6 +261,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val KEY_LAST_HEARTBEAT_AT = longPreferencesKey("last_heartbeat_at_ms")
         val KEY_SYNC_CURSOR = stringPreferencesKey("sync_cursor")
         val KEY_REAUTH_REASON = stringPreferencesKey("reauth_reason")
+        val KEY_OWNER_REAUTH_REASON = stringPreferencesKey("owner_reauth_reason")
         val KEY_CREDENTIAL_STORAGE_DEGRADED = booleanPreferencesKey("credential_storage_degraded")
         val KEY_DEBUG_API_BASE_URL = stringPreferencesKey("debug_api_base_url")
     }

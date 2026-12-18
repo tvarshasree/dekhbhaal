@@ -11,6 +11,7 @@ import {
   parseJsonBody,
   requireNonEmptyString,
 } from '../lib/validation';
+import { DEVICE_REFRESH_LIFETIME_SECONDS, issueRefreshToken, OWNER_REFRESH_LIFETIME_SECONDS } from '../lib/refresh';
 
 export const RECOVERY_WINDOW_SECONDS = 24 * 60 * 60;
 export const SETUP_RETENTION_SECONDS = 90 * 24 * 60 * 60;
@@ -84,6 +85,8 @@ export async function handleSetupShed(
   const rawOwnerToken = newBearerToken();
   const ownerTokenHash = sha256Hex(rawOwnerToken);
   const setupKey = idempotencyKey ? sha256Hex(idempotencyKey) : undefined;
+  const deviceRefresh = issueRefreshToken(deviceId, nowEpoch, DEVICE_REFRESH_LIFETIME_SECONDS);
+  const ownerRefresh = issueRefreshToken(ownerCredentialId, nowEpoch, OWNER_REFRESH_LIFETIME_SECONDS);
 
   const transactItems: NonNullable<ConstructorParameters<typeof TransactWriteCommand>[0]['TransactItems']> = [];
 
@@ -156,6 +159,8 @@ export async function handleSetupShed(
           role: 'SHED_DEVICE',
           currentTokenHash: tokenHash,
           tokenExpiresAt,
+          refreshTokenHash: deviceRefresh.hash,
+          refreshExpiresAt: deviceRefresh.expiresAtEpoch,
           tokenVersion: 1,
           appVersion,
           lastSeenAt: nowIso,
@@ -173,6 +178,8 @@ export async function handleSetupShed(
           role: 'SHED_OWNER',
           currentTokenHash: ownerTokenHash,
           tokenExpiresAt: ownerTokenExpiresAt,
+          refreshTokenHash: ownerRefresh.hash,
+          refreshExpiresAt: ownerRefresh.expiresAtEpoch,
           tokenVersion: 1,
           lastUsedAt: nowIso,
           createdAt: nowIso,
@@ -196,6 +203,10 @@ export async function handleSetupShed(
         ownerCredentialId,
         ownerToken: rawOwnerToken,
         ownerTokenExpiresAt,
+        deviceRefreshToken: deviceRefresh.token,
+        deviceRefreshExpiresAt: deviceRefresh.expiresAt,
+        ownerRefreshToken: ownerRefresh.token,
+        ownerRefreshExpiresAt: ownerRefresh.expiresAt,
         alertPolicy: DEFAULT_POLICY,
       },
       requestId,
@@ -256,6 +267,13 @@ export async function handleSetupShed(
   const rotatedOwnerHash = sha256Hex(rotatedOwnerToken);
   const rotatedOwnerExpiresAt = new Date(nowMs + OWNER_TOKEN_LIFETIME_MS).toISOString();
 
+  const recoveredDeviceRefresh = issueRefreshToken(existing.deviceId, nowEpoch, DEVICE_REFRESH_LIFETIME_SECONDS);
+  const recoveredOwnerRefresh = issueRefreshToken(
+    existing.ownerCredentialId,
+    nowEpoch,
+    OWNER_REFRESH_LIFETIME_SECONDS,
+  );
+
   await runTransactionWithRetry(
     () =>
       deps.doc.send(
@@ -284,11 +302,13 @@ export async function handleSetupShed(
                 TableName: deps.config.devicesTable,
                 Key: { deviceId: existing.deviceId },
                 UpdateExpression:
-                  'SET currentTokenHash = :newHash, tokenExpiresAt = :newExp, tokenVersion = tokenVersion + :one, lastSeenAt = :nowIso REMOVE previousTokenHash, previousTokenValidUntil',
+                  'SET currentTokenHash = :newHash, tokenExpiresAt = :newExp, refreshTokenHash = :refresh, refreshExpiresAt = :refreshExp, tokenVersion = tokenVersion + :one, lastSeenAt = :nowIso REMOVE previousTokenHash, previousTokenValidUntil, previousRefreshTokenHash',
                 ConditionExpression: 'attribute_not_exists(revokedAt)',
                 ExpressionAttributeValues: {
                   ':newHash': rotatedHash,
                   ':newExp': rotatedExpiresAt,
+                  ':refresh': recoveredDeviceRefresh.hash,
+                  ':refreshExp': recoveredDeviceRefresh.expiresAtEpoch,
                   ':one': 1,
                   ':nowIso': nowIso,
                 },
@@ -299,11 +319,13 @@ export async function handleSetupShed(
                 TableName: deps.config.ownerSessionsTable,
                 Key: { ownerCredentialId: existing.ownerCredentialId },
                 UpdateExpression:
-                  'SET currentTokenHash = :newHash, tokenExpiresAt = :newExp, tokenVersion = tokenVersion + :one, lastUsedAt = :nowIso REMOVE previousTokenHash, previousTokenValidUntil',
+                  'SET currentTokenHash = :newHash, tokenExpiresAt = :newExp, refreshTokenHash = :refresh, refreshExpiresAt = :refreshExp, tokenVersion = tokenVersion + :one, lastUsedAt = :nowIso REMOVE previousTokenHash, previousTokenValidUntil, previousRefreshTokenHash',
                 ConditionExpression: 'attribute_not_exists(revokedAt)',
                 ExpressionAttributeValues: {
                   ':newHash': rotatedOwnerHash,
                   ':newExp': rotatedOwnerExpiresAt,
+                  ':refresh': recoveredOwnerRefresh.hash,
+                  ':refreshExp': recoveredOwnerRefresh.expiresAtEpoch,
                   ':one': 1,
                   ':nowIso': nowIso,
                 },
@@ -336,6 +358,10 @@ export async function handleSetupShed(
       ownerCredentialId: existing.ownerCredentialId,
       ownerToken: rotatedOwnerToken,
       ownerTokenExpiresAt: rotatedOwnerExpiresAt,
+      deviceRefreshToken: recoveredDeviceRefresh.token,
+      deviceRefreshExpiresAt: recoveredDeviceRefresh.expiresAt,
+      ownerRefreshToken: recoveredOwnerRefresh.token,
+      ownerRefreshExpiresAt: recoveredOwnerRefresh.expiresAt,
       alertPolicy: DEFAULT_POLICY,
     },
     requestId,

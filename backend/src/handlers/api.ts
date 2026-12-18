@@ -83,11 +83,12 @@ export async function routeApiEvent(
       return await handleCaretakerJoin(event, requestId, { ...deps, rateLimiter });
     }
 
-    const auth = await authFromEventOrToken(event, deps);
-
+    // Authenticated by the refresh credential in the body, so it must work after the access token expires.
     if (method === 'POST' && path === '/devices/refresh') {
-      return await handleRefreshDevice(event, auth, requestId, deps);
+      return await handleRefreshDevice(event, requestId, deps);
     }
+
+    const auth = await authFromEventOrToken(event, deps);
 
     const pairingMatch = path.match(/^\/sheds\/([^/]+)\/pairing-code$/);
     if (method === 'POST' && pairingMatch) {

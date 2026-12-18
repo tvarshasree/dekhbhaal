@@ -20,7 +20,9 @@ export interface CredentialRecord {
   previousTokenValidUntil?: number;
   tokenExpiresAt: string;
   tokenVersion: number;
-  lastRefreshOpId?: string;
+  refreshTokenHash?: string;
+  previousRefreshTokenHash?: string;
+  refreshExpiresAt?: number;
   revokedAt?: string;
   revokedReason?: string;
 }
