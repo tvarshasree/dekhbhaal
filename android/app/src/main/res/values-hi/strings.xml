@@ -38,7 +38,7 @@
     <string name="action_open_checklist">शेड सेटअप जाँच सूची</string>
 
     <string name="shed_hero_monitoring_message">बैकग्राउंड में चार्जर कनेक्शन पर नज़र रखी जा रही है। इंटरनेट न होने पर भी घटनाएँ फ़ोन में सहेजी जाती हैं।</string>
-    <string name="shed_hero_interrupted_message">चार्जर हट गया है। इस फ़ोन में सहेजा गया। अगले अपडेट में इंटरनेट से भेजा जाएगा।</string>
+    <string name="shed_hero_interrupted_message">चार्जर हट गया है। इस फ़ोन में सहेजा गया। शेड जुड़ा होने और इंटरनेट मिलने पर भेजा जाएगा।</string>
     <string name="shed_hero_starting_title">निगरानी शुरू हो रही है…</string>
     <string name="shed_hero_starting_message">बैकग्राउंड निगरानी सेवा की जाँच की जा रही है।</string>
     <string name="shed_hero_stopped_title">निगरानी बंद है</string>
@@ -137,7 +137,7 @@
     <string name="shed_setup_submit">शेड पंजीकृत करें</string>
     <string name="shed_setup_in_progress">शेड पंजीकृत हो रहा है…</string>
     <string name="shed_setup_recovering_note">रुका हुआ सेटअप सुरक्षित रूप से जारी रखा जा रहा है ताकि दोहरा शेड न बने।</string>
-    <string name="shed_setup_network_error">इंटरनेट कनेक्शन नहीं है। कृपया कनेक्शन जाँचें और फिर से कोशिश करें।</string>
+    <string name="shed_setup_network_error">सर्वर से संपर्क नहीं हो सका। अपना इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।</string>
     <string name="shed_setup_keystore_error">इस फ़ोन पर सुरक्षित कुंजी संग्रहण अभी उपलब्ध नहीं है।</string>
 
     <string name="pairing_title">देखभाल करने वाले को जोड़ें</string>
@@ -166,4 +166,13 @@
     <string name="status_label_rejected_events">अस्वीकृत निदान घटनाएँ</string>
     <string name="status_value_online">ऑनलाइन</string>
     <string name="status_value_offline">ऑफ़लाइन</string>
+    <string name="shed_offline_banner_unregistered_message">बिजली की घटनाएँ इस फ़ोन में सहेजी जा रही हैं। इन्हें शेड को क्लाउड से जोड़ने के बाद ही भेजा जा सकता है।</string>
+    <string name="shed_status_charging_not_monitoring">निगरानी नहीं हो रही</string>
+    <string name="confirm_stop_title">निगरानी बंद करें?</string>
+    <string name="confirm_stop_message">यह फ़ोन चार्जर पर नज़र रखना बंद कर देगा और बिजली की संभावित रुकावट दर्ज नहीं होगी।</string>
+    <string name="confirm_stop_keep">निगरानी जारी रखें</string>
+    <string name="confirm_role_title">इसे देखभालकर्ता फ़ोन बनाएँ?</string>
+    <string name="confirm_role_message">इस फ़ोन पर निगरानी बंद हो जाएगी और बिजली की संभावित रुकावट दर्ज नहीं होगी।</string>
+    <string name="confirm_role_change">भूमिका बदलें</string>
+    <string name="confirm_cancel">रद्द करें</string>
 </resources>

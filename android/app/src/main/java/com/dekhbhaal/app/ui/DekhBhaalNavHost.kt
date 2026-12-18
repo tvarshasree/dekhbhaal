@@ -94,6 +94,7 @@ fun DekhBhaalNavHost(container: AppContainer) {
         composable(Routes.ROLE) {
             RoleScreen(
                 initial = settingsState.value?.role,
+                monitoringOn = settingsState.value?.monitoringEnabled == true,
                 onBack = navController.backOrNull(),
                 onConfirm = { role: PhoneRole ->
                     setupViewModel.confirmRole(role) {

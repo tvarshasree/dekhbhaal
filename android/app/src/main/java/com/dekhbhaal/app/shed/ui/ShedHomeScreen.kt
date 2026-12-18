@@ -1,5 +1,11 @@
 package com.dekhbhaal.app.shed.ui
 
+import com.dekhbhaal.app.ui.components.ConfirmDialog
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import java.util.Locale
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -68,6 +74,21 @@ fun ShedHomeScreen(
         onRefreshDeviceState()
     }
 
+    var confirmStop by rememberSaveable { mutableStateOf(false) }
+    if (confirmStop) {
+        ConfirmDialog(
+            title = stringResource(R.string.confirm_stop_title),
+            message = stringResource(R.string.confirm_stop_message),
+            confirmLabel = stringResource(R.string.action_stop_monitoring),
+            dismissLabel = stringResource(R.string.confirm_stop_keep),
+            onConfirm = {
+                confirmStop = false
+                onStopMonitoring()
+            },
+            onDismiss = { confirmStop = false },
+        )
+    }
+
     val hero = resolveShedHero(uiState)
     val afterSetup = stringResource(R.string.status_value_after_setup)
 
@@ -83,7 +104,7 @@ fun ShedHomeScreen(
             uiState.isMonitoringActive -> {
                 SecondaryButton(
                     text = stringResource(R.string.action_stop_monitoring),
-                    onClick = onStopMonitoring,
+                    onClick = { confirmStop = true },
                 )
             }
             uiState.monitoringStatus == MonitoringStatus.START_REQUESTED -> Unit
@@ -103,7 +124,13 @@ fun ShedHomeScreen(
         if (!uiState.isOnline) {
             NoteCard(
                 title = stringResource(R.string.shed_offline_banner_title),
-                message = stringResource(R.string.shed_offline_banner_message),
+                message = stringResource(
+                    if (uiState.isShedRegistered) {
+                        R.string.shed_offline_banner_message
+                    } else {
+                        R.string.shed_offline_banner_unregistered_message
+                    },
+                ),
                 icon = DekhBhaalIcons.Wifi,
             )
         }
@@ -195,6 +222,9 @@ fun ShedHomeScreen(
 
         SectionHeader(stringResource(R.string.section_status))
         val (chargingValue, chargingTone) = when {
+            // The last reading is stale once nothing is watching the charger.
+            !uiState.isMonitoringActive ->
+                stringResource(R.string.shed_status_charging_not_monitoring) to StatusTone.NEUTRAL
             uiState.unresumedIncidentId != null || uiState.lastPluggedIn == false ->
                 stringResource(R.string.shed_status_charging_unplugged) to StatusTone.WARNING
             uiState.lastPluggedIn == true ->
@@ -347,7 +377,15 @@ internal fun launchSafely(
     }
 }
 
-private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-
-private fun formatTime(epochMs: Long): String =
-    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(TIME_FORMATTER)
+/** Time only for today; otherwise the date too, so an old value cannot pass for a recent one. */
+internal fun formatTime(
+    epochMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String {
+    val time = Instant.ofEpochMilli(epochMs).atZone(zone)
+    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    val pattern = if (time.toLocalDate() == today) "HH:mm" else "d MMM, HH:mm"
+    return time.format(DateTimeFormatter.ofPattern(pattern, locale))
+}

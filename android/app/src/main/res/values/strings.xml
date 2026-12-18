@@ -43,7 +43,7 @@
     <string name="action_open_checklist">Shed setup checklist</string>
 
     <string name="shed_hero_monitoring_message">Watching charger connection in the background. Local events are saved even without internet.</string>
-    <string name="shed_hero_interrupted_message">Charger disconnected. Saved on this phone. Waiting for internet sync in a later update.</string>
+    <string name="shed_hero_interrupted_message">Charger disconnected. Saved on this phone. It will be sent once the shed is connected and internet is available.</string>
     <string name="shed_hero_starting_title">Starting monitoring…</string>
     <string name="shed_hero_starting_message">Confirming background monitoring service.</string>
     <string name="shed_hero_stopped_title">Monitoring is off</string>
@@ -142,7 +142,7 @@
     <string name="shed_setup_submit">Register shed</string>
     <string name="shed_setup_in_progress">Registering shed…</string>
     <string name="shed_setup_recovering_note">Resuming an interrupted setup safely without creating a duplicate shed.</string>
-    <string name="shed_setup_network_error">No internet connection. Check your connection and try again.</string>
+    <string name="shed_setup_network_error">Could not reach the server. Check your internet connection and try again.</string>
     <string name="shed_setup_keystore_error">Secure credential storage is temporarily unavailable on this phone.</string>
 
     <string name="pairing_title">Add a caretaker</string>
@@ -171,4 +171,13 @@
     <string name="status_label_rejected_events">Failed diagnostics events</string>
     <string name="status_value_online">Online</string>
     <string name="status_value_offline">Offline</string>
+    <string name="shed_offline_banner_unregistered_message">Power events are saved on this phone. They can be sent only after the shed is connected to the cloud.</string>
+    <string name="shed_status_charging_not_monitoring">Not being watched</string>
+    <string name="confirm_stop_title">Stop monitoring?</string>
+    <string name="confirm_stop_message">This phone will stop watching the charger, and possible power interruptions will not be recorded.</string>
+    <string name="confirm_stop_keep">Keep monitoring</string>
+    <string name="confirm_role_title">Change to caretaker phone?</string>
+    <string name="confirm_role_message">Monitoring on this phone will stop, and possible power interruptions will not be recorded.</string>
+    <string name="confirm_role_change">Change role</string>
+    <string name="confirm_cancel">Cancel</string>
 </resources>

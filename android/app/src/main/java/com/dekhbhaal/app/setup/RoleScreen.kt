@@ -1,5 +1,6 @@
 package com.dekhbhaal.app.setup
 
+import com.dekhbhaal.app.ui.components.ConfirmDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
@@ -25,8 +26,23 @@ fun RoleScreen(
     initial: PhoneRole?,
     onBack: (() -> Unit)?,
     onConfirm: (PhoneRole) -> Unit,
+    monitoringOn: Boolean = false,
 ) {
     var selected by rememberSaveable { mutableStateOf(initial) }
+    var confirmChange by rememberSaveable { mutableStateOf(false) }
+    if (confirmChange) {
+        ConfirmDialog(
+            title = stringResource(R.string.confirm_role_title),
+            message = stringResource(R.string.confirm_role_message),
+            confirmLabel = stringResource(R.string.confirm_role_change),
+            dismissLabel = stringResource(R.string.confirm_cancel),
+            onConfirm = {
+                confirmChange = false
+                onConfirm(PhoneRole.CARETAKER)
+            },
+            onDismiss = { confirmChange = false },
+        )
+    }
 
     ScreenScaffold(
         title = stringResource(R.string.role_title),
@@ -35,7 +51,11 @@ fun RoleScreen(
             BigButton(
                 text = stringResource(R.string.action_continue),
                 enabled = selected != null,
-                onClick = { selected?.let(onConfirm) },
+                onClick = {
+                    selected?.let { role ->
+                        if (monitoringOn && role == PhoneRole.CARETAKER) confirmChange = true else onConfirm(role)
+                    }
+                },
             )
         },
     ) {
