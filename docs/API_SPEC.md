@@ -127,6 +127,18 @@ Errors: 404 NOT_FOUND (unknown code; counts toward rate limit), 409 PAIRING_CODE
         410 PAIRING_CODE_EXPIRED, 429 RATE_LIMITED
 ```
 
+**6. Register token** (caretaker phone only; the app does not call it until Firebase is configured)
+```json
+POST /v1/devices/register-token   { "fcmToken": "…" }
+→ 200 { "registered": true }
+```
+
+**9. Caretaker preferences** (that caretaker only; all three fields required; `sms`/`email` → 400)
+```json
+PATCH /v1/caretakers/u-…/preferences   { "soundMode": "DEFAULT|CUSTOM", "vibration": true, "notificationsEnabled": true }
+→ 200 { "notificationPrefs": { "soundMode": "CUSTOM", "vibration": true }, "notificationsEnabled": true }
+```
+
 **13. Events batch**
 ```json
 POST /v1/sheds/s-1/events/batch

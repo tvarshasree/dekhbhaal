@@ -8,6 +8,7 @@ import { ApiError, errorResponse, type ApiErrorCode } from '../lib/errors';
 import { defaultLogger, type RedactingLogger } from '../lib/logger';
 import { JoinRateLimiter } from '../lib/rateLimit';
 import { headerOf } from '../lib/validation';
+import { handleCaretakerPreferences, handleRegisterToken } from '../routes/caretakers';
 import { handleRefreshDevice } from '../routes/devices';
 import { handleEventsBatch } from '../routes/events';
 import { handleGetShedStatus, handlePostHeartbeat } from '../routes/heartbeat';
@@ -89,6 +90,15 @@ export async function routeApiEvent(
     }
 
     const auth = await authFromEventOrToken(event, deps);
+
+    if (method === 'POST' && path === '/devices/register-token') {
+      return await handleRegisterToken(event, auth, requestId, deps);
+    }
+
+    const preferencesMatch = path.match(/^\/caretakers\/([^/]+)\/preferences$/);
+    if (method === 'PATCH' && preferencesMatch) {
+      return await handleCaretakerPreferences(event, decodeURIComponent(preferencesMatch[1]), auth, requestId, deps);
+    }
 
     const pairingMatch = path.match(/^\/sheds\/([^/]+)\/pairing-code$/);
     if (method === 'POST' && pairingMatch) {

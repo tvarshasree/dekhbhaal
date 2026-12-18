@@ -578,6 +578,18 @@ Resources:
             Method: POST
             Auth:
               Authorizer: NONE
+        RegisterToken:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /devices/register-token
+            Method: POST
+        CaretakerPreferences:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /caretakers/{caretakerId}/preferences
+            Method: PATCH
         CreatePairingCode:
           Type: HttpApi
           Properties:

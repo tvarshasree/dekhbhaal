@@ -91,9 +91,7 @@
     <string name="status_label_charging">चार्जिंग</string>
     <string name="status_label_internet">इंटरनेट</string>
     <string name="status_label_last_sync">आख़िरी अपडेट</string>
-    <string name="status_label_shed_phone">शेड फ़ोन</string>
     <string name="status_value_after_setup">सेटअप के बाद शुरू होगा</string>
-    <string name="status_value_after_joining">शेड से जुड़ने के बाद शुरू होगा</string>
 
     <!-- Status names -->
     <string name="status_monitoring">निगरानी चालू है</string>
@@ -175,4 +173,27 @@
     <string name="confirm_role_message">इस फ़ोन पर निगरानी बंद हो जाएगी और बिजली की संभावित रुकावट दर्ज नहीं होगी।</string>
     <string name="confirm_role_change">भूमिका बदलें</string>
     <string name="confirm_cancel">रद्द करें</string>
+    <string name="alert_channel_name">शेड अलर्ट</string>
+    <string name="alert_channel_description">आपके शेड से जुड़े अलर्ट।</string>
+    <string name="join_title">शेड से जुड़ें</string>
+    <string name="join_intro">शेड फ़ोन पर दिख रहा 6 अंकों का कोड डालें।</string>
+    <string name="join_name_label">आपका नाम</string>
+    <string name="join_submit">जुड़ें</string>
+    <string name="join_in_progress">जुड़ रहे हैं…</string>
+    <string name="join_error_code_not_found">यह कोड पहचाना नहीं गया। जाँचकर फिर से कोशिश करें।</string>
+    <string name="home_caretaker_joined_title">%1$s से जुड़े हैं</string>
+    <string name="home_caretaker_joined_message">इस संस्करण में अलर्ट भेजना अभी उपलब्ध नहीं है। चेतावनी के लिए इस फ़ोन पर भरोसा न करें।</string>
+    <string name="caretaker_rejoin_message">इस फ़ोन की शेड तक पहुँच समाप्त हो गई है। नया कोड लेकर फिर से जुड़ें।</string>
+    <string name="status_label_your_role">आपकी भूमिका</string>
+    <string name="alert_settings_title">अलर्ट सेटिंग</string>
+    <string name="alert_sound_header">आवाज़</string>
+    <string name="alert_sound_default">फ़ोन की सामान्य आवाज़</string>
+    <string name="alert_sound_custom">देखभाल की आवाज़</string>
+    <string name="alert_vibration_header">कंपन</string>
+    <string name="alert_vibration_on">कंपन करें</string>
+    <string name="alert_vibration_off">कंपन न करें</string>
+    <string name="alert_sms_email_title">SMS और ईमेल</string>
+    <string name="alert_sms_email_message">इस संस्करण में उपलब्ध नहीं है।</string>
+    <string name="alerts_off_title">अलर्ट बंद हैं</string>
+    <string name="alerts_off_message">आपको अलर्ट सुनाई नहीं देंगे। इस ऐप की सूचनाएँ और आवाज़ चालू करें।</string>
 </resources>

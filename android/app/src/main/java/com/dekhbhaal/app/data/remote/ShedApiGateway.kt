@@ -1,5 +1,7 @@
 package com.dekhbhaal.app.data.remote
 
+import com.dekhbhaal.app.data.prefs.CaretakerMembership
+import com.dekhbhaal.app.caretaker.AlertPreferences
 import com.dekhbhaal.app.core.CredentialScope
 import com.dekhbhaal.app.core.SecureCredentialStore
 import com.dekhbhaal.app.core.StoredCredentials
@@ -24,6 +26,13 @@ sealed interface SetupOutcome {
     data class ApiFailure(val httpStatus: Int, val errorCode: String) : SetupOutcome
     data class NetworkFailure(val message: String) : SetupOutcome
     data object KeystoreUnavailable : SetupOutcome
+}
+
+sealed interface JoinOutcome {
+    data class Success(val response: CaretakerJoinResponse) : JoinOutcome
+    data class ApiFailure(val httpStatus: Int, val errorCode: String) : JoinOutcome
+    data class NetworkFailure(val message: String) : JoinOutcome
+    data object KeystoreUnavailable : JoinOutcome
 }
 
 sealed interface PairingCodeOutcome {
@@ -207,7 +216,7 @@ class ShedApiGateway(
         }
 
         val leadMs = when (scope) {
-            CredentialScope.DEVICE -> DEVICE_REFRESH_LEAD_MS
+            CredentialScope.DEVICE, CredentialScope.CARETAKER -> DEVICE_REFRESH_LEAD_MS
             CredentialScope.OWNER -> OWNER_REFRESH_LEAD_MS
         }
         if (!force && accessToken != null && accessExpiresAt - nowMs() > leadMs) {
@@ -284,7 +293,15 @@ class ShedApiGateway(
             ?: return RefreshOutcome.TransientFailure(null, "INTERNAL")
 
         credentialStore.updateCredentials {
-            if (owner) {
+            if (scope == CredentialScope.CARETAKER) {
+                it.copy(
+                    caretakerToken = newToken,
+                    caretakerTokenExpiresAtMs = newExpMs,
+                    caretakerRefreshToken = next,
+                    caretakerRefreshExpiresAtMs = refreshExpMs,
+                    pendingCaretakerRefreshToken = null,
+                )
+            } else if (owner) {
                 it.copy(
                     ownerToken = newToken,
                     ownerTokenExpiresAtMs = newExpMs,
@@ -302,7 +319,11 @@ class ShedApiGateway(
                 )
             }
         }.getOrElse { return keystoreFailure() }
-        settingsStore.setAuthErrorState(null, storageDegraded = false, owner = owner)
+        if (scope == CredentialScope.CARETAKER) {
+            settingsStore.setCaretakerReauthReason(null)
+        } else {
+            settingsStore.setAuthErrorState(null, storageDegraded = false, owner = owner)
+        }
         return RefreshOutcome.Success(newToken, newExpMs)
     }
 
@@ -311,6 +332,8 @@ class ShedApiGateway(
             when (scope) {
                 CredentialScope.DEVICE -> it.copy(deviceRefreshToken = current, pendingDeviceRefreshToken = next)
                 CredentialScope.OWNER -> it.copy(ownerRefreshToken = current, pendingOwnerRefreshToken = next)
+                CredentialScope.CARETAKER ->
+                    it.copy(caretakerRefreshToken = current, pendingCaretakerRefreshToken = next)
             }
         }
 
@@ -320,7 +343,11 @@ class ShedApiGateway(
     }
 
     private suspend fun authFailure(scope: CredentialScope, code: String): RefreshOutcome {
-        settingsStore.setAuthErrorState(code, storageDegraded = false, owner = scope == CredentialScope.OWNER)
+        if (scope == CredentialScope.CARETAKER) {
+            settingsStore.setCaretakerReauthReason(code)
+        } else {
+            settingsStore.setAuthErrorState(code, storageDegraded = false, owner = scope == CredentialScope.OWNER)
+        }
         return RefreshOutcome.AuthRequired(code)
     }
 
@@ -482,6 +509,80 @@ class ShedApiGateway(
                 HeartbeatOutcome.RetryableFailure(parseRetryAfterSeconds(resp), code)
             }
             else -> HeartbeatOutcome.Rejected(code)
+        }
+    }
+
+    /** Not retried on a lost response: the code is single-use (API_SPEC §4.3). */
+    suspend fun joinShed(pairingCode: String, name: String, language: String, appVersion: String): JoinOutcome {
+        // Checked before the single-use code is spent.
+        credentialStore.readCredentials().getOrElse { return JoinOutcome.KeystoreUnavailable }
+        val resp = try {
+            apiProvider().joinShed(CaretakerJoinRequest(pairingCode, name, language, appVersion))
+        } catch (io: IOException) {
+            return JoinOutcome.NetworkFailure(io.message ?: "Network error")
+        } catch (se: SerializationException) {
+            return JoinOutcome.NetworkFailure(se.message ?: "Unreadable response")
+        } catch (iae: IllegalArgumentException) {
+            return JoinOutcome.NetworkFailure(iae.message ?: "Invalid endpoint")
+        }
+        if (!resp.isSuccessful) {
+            return JoinOutcome.ApiFailure(resp.code(), parseErrorCode(resp) ?: "INTERNAL")
+        }
+        val body = resp.body() ?: return JoinOutcome.ApiFailure(resp.code(), "INTERNAL")
+        val expiresAt = parseIsoMs(body.tokenExpiresAt)
+        val refreshExpiresAt = parseIsoMs(body.deviceRefreshExpiresAt)
+        if (expiresAt == null || refreshExpiresAt == null) return JoinOutcome.ApiFailure(resp.code(), "INTERNAL")
+        refreshMutex.withLock {
+            credentialStore.updateCredentials {
+                it.copy(
+                    caretakerToken = body.deviceToken,
+                    caretakerTokenExpiresAtMs = expiresAt,
+                    caretakerRefreshToken = body.deviceRefreshToken,
+                    caretakerRefreshExpiresAtMs = refreshExpiresAt,
+                    pendingCaretakerRefreshToken = null,
+                )
+            }
+        }.getOrElse { return JoinOutcome.KeystoreUnavailable }
+        settingsStore.saveCaretakerMembership(
+            CaretakerMembership(body.caretakerId, body.shedId, body.shedName, body.rank, body.backupOrder),
+        )
+        return JoinOutcome.Success(body)
+    }
+
+    /** Returns false if the server has not been told yet; it is tried again on the next call. */
+    suspend fun syncCaretakerPreferences(preferences: AlertPreferences, notificationsEnabled: Boolean): Boolean {
+        val settings = settingsStore.settings.first()
+        val caretakerId = settings.caretaker?.caretakerId ?: return false
+        val state = "${preferences.channelId}|$notificationsEnabled"
+        if (settings.reportedAlertState == state) return true
+        val request = CaretakerPreferencesRequest(
+            soundMode = if (preferences.customSound) "CUSTOM" else "DEFAULT",
+            vibration = preferences.vibration,
+            notificationsEnabled = notificationsEnabled,
+        )
+        when (proactiveRefreshIfNeeded(CredentialScope.CARETAKER)) {
+            is RefreshOutcome.KeystoreUnavailable, is RefreshOutcome.AuthRequired -> return false
+            else -> Unit
+        }
+        val token = credentialStore.readCredentials().getOrNull()?.caretakerToken ?: return false
+        return try {
+            val api = apiProvider()
+            var resp = api.updateCaretakerPreferences("Bearer $token", caretakerId, request)
+            if (resp.code() == 401) {
+                val recovered = proactiveRefreshIfNeeded(
+                    CredentialScope.CARETAKER,
+                    force = true,
+                    rejectedAccessToken = token,
+                )
+                if (recovered !is RefreshOutcome.Success) return false
+                resp = api.updateCaretakerPreferences("Bearer ${recovered.token}", caretakerId, request)
+            }
+            if (resp.isSuccessful) settingsStore.recordReportedAlertState(state)
+            resp.isSuccessful
+        } catch (_: IOException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
         }
     }
 

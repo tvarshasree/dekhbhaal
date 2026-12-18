@@ -1,5 +1,6 @@
 package com.dekhbhaal.app.data.prefs
 
+import com.dekhbhaal.app.caretaker.AlertPreferences
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -59,6 +60,15 @@ enum class BootRecoveryOutcome {
     }
 }
 
+/** The shed this phone joined as a caretaker. */
+data class CaretakerMembership(
+    val caretakerId: String,
+    val shedId: String,
+    val shedName: String,
+    val rank: String,
+    val backupOrder: Int?,
+)
+
 /**
  * Non-secret farm, shed, role, monitoring, and sync metadata stored in Preferences DataStore.
  * Sensitive bearer tokens and setup recovery secrets never live here; see [com.dekhbhaal.app.core.SecureCredentialStore].
@@ -90,6 +100,11 @@ data class AppSettings(
     val reauthReason: String? = null,
     val credentialStorageDegraded: Boolean = false,
     val debugApiBaseUrl: String? = null,
+    val caretaker: CaretakerMembership? = null,
+    val alertPreferences: AlertPreferences = AlertPreferences(),
+    val caretakerReauthReason: String? = null,
+    /** What the server was last told, so preferences are sent again only when something changed. */
+    val reportedAlertState: String? = null,
 ) {
     val isShedRegistered: Boolean
         get() = !shedId.isNullOrBlank() && !deviceId.isNullOrBlank()
@@ -128,6 +143,21 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
                 reauthReason = prefs[KEY_REAUTH_REASON] ?: prefs[KEY_OWNER_REAUTH_REASON],
                 credentialStorageDegraded = prefs[KEY_CREDENTIAL_STORAGE_DEGRADED] ?: false,
                 debugApiBaseUrl = prefs[KEY_DEBUG_API_BASE_URL],
+                caretaker = prefs[KEY_CARETAKER_ID]?.let { id ->
+                    CaretakerMembership(
+                        caretakerId = id,
+                        shedId = prefs[KEY_CARETAKER_SHED_ID].orEmpty(),
+                        shedName = prefs[KEY_CARETAKER_SHED_NAME].orEmpty(),
+                        rank = prefs[KEY_CARETAKER_RANK].orEmpty(),
+                        backupOrder = prefs[KEY_CARETAKER_BACKUP_ORDER]?.toInt(),
+                    )
+                },
+                alertPreferences = AlertPreferences(
+                    customSound = prefs[KEY_ALERT_CUSTOM_SOUND] ?: false,
+                    vibration = prefs[KEY_ALERT_VIBRATION] ?: true,
+                ),
+                caretakerReauthReason = prefs[KEY_CARETAKER_REAUTH_REASON],
+                reportedAlertState = prefs[KEY_REPORTED_ALERT_STATE],
             )
         }
 
@@ -232,6 +262,44 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    suspend fun saveCaretakerMembership(membership: CaretakerMembership) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CARETAKER_ID] = membership.caretakerId
+            prefs[KEY_CARETAKER_SHED_ID] = membership.shedId
+            prefs[KEY_CARETAKER_SHED_NAME] = membership.shedName
+            prefs[KEY_CARETAKER_RANK] = membership.rank
+            val order = membership.backupOrder
+            if (order != null) {
+                prefs[KEY_CARETAKER_BACKUP_ORDER] = order.toLong()
+            } else {
+                prefs.remove(KEY_CARETAKER_BACKUP_ORDER)
+            }
+            prefs.remove(KEY_CARETAKER_REAUTH_REASON)
+            prefs.remove(KEY_REPORTED_ALERT_STATE)
+        }
+    }
+
+    suspend fun setAlertPreferences(preferences: AlertPreferences) {
+        dataStore.edit {
+            it[KEY_ALERT_CUSTOM_SOUND] = preferences.customSound
+            it[KEY_ALERT_VIBRATION] = preferences.vibration
+        }
+    }
+
+    suspend fun setCaretakerReauthReason(reason: String?) {
+        dataStore.edit { prefs ->
+            if (reason != null) {
+                prefs[KEY_CARETAKER_REAUTH_REASON] = reason
+            } else {
+                prefs.remove(KEY_CARETAKER_REAUTH_REASON)
+            }
+        }
+    }
+
+    suspend fun recordReportedAlertState(state: String) {
+        dataStore.edit { it[KEY_REPORTED_ALERT_STATE] = state }
+    }
+
     suspend fun setDebugApiBaseUrl(url: String?) {
         dataStore.edit { prefs ->
             if (url.isNullOrBlank()) prefs.remove(KEY_DEBUG_API_BASE_URL) else prefs[KEY_DEBUG_API_BASE_URL] = url.trim()
@@ -264,5 +332,14 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val KEY_OWNER_REAUTH_REASON = stringPreferencesKey("owner_reauth_reason")
         val KEY_CREDENTIAL_STORAGE_DEGRADED = booleanPreferencesKey("credential_storage_degraded")
         val KEY_DEBUG_API_BASE_URL = stringPreferencesKey("debug_api_base_url")
+        val KEY_CARETAKER_ID = stringPreferencesKey("caretaker_id")
+        val KEY_CARETAKER_SHED_ID = stringPreferencesKey("caretaker_shed_id")
+        val KEY_CARETAKER_SHED_NAME = stringPreferencesKey("caretaker_shed_name")
+        val KEY_CARETAKER_RANK = stringPreferencesKey("caretaker_rank")
+        val KEY_CARETAKER_BACKUP_ORDER = longPreferencesKey("caretaker_backup_order")
+        val KEY_ALERT_CUSTOM_SOUND = booleanPreferencesKey("alert_custom_sound")
+        val KEY_ALERT_VIBRATION = booleanPreferencesKey("alert_vibration")
+        val KEY_CARETAKER_REAUTH_REASON = stringPreferencesKey("caretaker_reauth_reason")
+        val KEY_REPORTED_ALERT_STATE = stringPreferencesKey("reported_alert_state")
     }
 }

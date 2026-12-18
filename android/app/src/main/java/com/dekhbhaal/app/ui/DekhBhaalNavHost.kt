@@ -1,5 +1,8 @@
 package com.dekhbhaal.app.ui
 
+import com.dekhbhaal.app.caretaker.ui.JoinShedScreen
+import com.dekhbhaal.app.caretaker.ui.CaretakerViewModel
+import com.dekhbhaal.app.caretaker.ui.AlertSettingsScreen
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +42,8 @@ object Routes {
     const val SHED_CHECKLIST = "shed_checklist"
     const val SHED_SETUP = "shed_setup"
     const val PAIRING_CODE = "pairing_code"
+    const val JOIN_SHED = "join_shed"
+    const val ALERT_SETTINGS = "alert_settings"
 }
 
 /** Start destination for a fresh launch: language first, then role, then the role's home. */
@@ -109,7 +114,18 @@ fun DekhBhaalNavHost(container: AppContainer) {
             val toLanguage = { navController.navigate(Routes.LANGUAGE) }
             val toRole = { navController.navigate(Routes.ROLE) }
             when (settingsState.value?.role) {
-                PhoneRole.CARETAKER -> CaretakerHomeScreen(onChangeLanguage = toLanguage, onChangeRole = toRole)
+                PhoneRole.CARETAKER -> {
+                    val caretakerViewModel = caretakerViewModel(container)
+                    val uiState by caretakerViewModel.uiState.collectAsStateWithLifecycle()
+                    CaretakerHomeScreen(
+                        uiState = uiState,
+                        onRefresh = caretakerViewModel::refresh,
+                        onJoin = { navController.navigate(Routes.JOIN_SHED) },
+                        onAlertSettings = { navController.navigate(Routes.ALERT_SETTINGS) },
+                        onChangeLanguage = toLanguage,
+                        onChangeRole = toRole,
+                    )
+                }
                 else -> {
                     val shedViewModel: ShedHomeViewModel = viewModel(
                         factory = ShedHomeViewModel.Factory(
@@ -138,6 +154,32 @@ fun DekhBhaalNavHost(container: AppContainer) {
                     )
                 }
             }
+        }
+        composable(Routes.JOIN_SHED) {
+            val caretakerViewModel = caretakerViewModel(container)
+            val uiState by caretakerViewModel.uiState.collectAsStateWithLifecycle()
+            JoinShedScreen(
+                uiState = uiState,
+                onCodeChanged = caretakerViewModel::onCodeChanged,
+                onNameChanged = caretakerViewModel::onNameChanged,
+                onDebugUrlChanged = caretakerViewModel::onDebugUrlChanged,
+                onSubmit = {
+                    caretakerViewModel.join {
+                        navController.navigate(Routes.ALERT_SETTINGS) { popUpTo(Routes.HOME) }
+                    }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.ALERT_SETTINGS) {
+            val caretakerViewModel = caretakerViewModel(container)
+            val uiState by caretakerViewModel.uiState.collectAsStateWithLifecycle()
+            AlertSettingsScreen(
+                uiState = uiState,
+                onRefresh = caretakerViewModel::refresh,
+                onPreferencesChanged = caretakerViewModel::setPreferences,
+                onBack = { navController.popBackStack() },
+            )
         }
         composable(Routes.SHED_SETUP) {
             val setupVm: ShedSetupViewModel = viewModel(
@@ -196,6 +238,16 @@ fun DekhBhaalNavHost(container: AppContainer) {
         }
     }
 }
+
+@Composable
+private fun caretakerViewModel(container: AppContainer): CaretakerViewModel = viewModel(
+    factory = CaretakerViewModel.Factory(
+        settingsStore = container.settingsStore,
+        gateway = container.apiGateway,
+        channels = container.alertChannels,
+        connectivity = container.connectivityObserver,
+    ),
+)
 
 private fun NavHostController.backOrNull(): (() -> Unit)? =
     if (previousBackStackEntry != null) ({ popBackStack(); Unit }) else null

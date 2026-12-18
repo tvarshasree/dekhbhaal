@@ -1,5 +1,6 @@
 package com.dekhbhaal.app
 
+import com.dekhbhaal.app.caretaker.AlertChannelManager
 import android.content.Context
 import com.dekhbhaal.app.core.AndroidConnectivityObserver
 import com.dekhbhaal.app.core.AndroidDeviceStateReader
@@ -59,6 +60,8 @@ class AppContainer(context: Context) {
     val bootRecoveryHandler by lazy {
         BootRecoveryHandler(settingsStore, serviceController)
     }
+
+    val alertChannels by lazy { AlertChannelManager(appContext) }
 
     private val okHttpClient by lazy { DekhBhaalApiFactory.defaultOkHttpClient() }
 

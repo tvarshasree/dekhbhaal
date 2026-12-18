@@ -33,6 +33,7 @@ private val Context.secureCredentialDataStore: DataStore<Preferences> by prefere
 enum class CredentialScope {
     DEVICE,
     OWNER,
+    CARETAKER,
 }
 
 @Serializable
@@ -50,30 +51,41 @@ data class StoredCredentials(
     /** Next refresh credential, saved before it is sent so a lost response cannot lose it. */
     val pendingDeviceRefreshToken: String? = null,
     val pendingOwnerRefreshToken: String? = null,
+    /** Kept apart from the shed's device credential so joining as a caretaker never overwrites it. */
+    val caretakerToken: String? = null,
+    val caretakerTokenExpiresAtMs: Long? = null,
+    val caretakerRefreshToken: String? = null,
+    val caretakerRefreshExpiresAtMs: Long? = null,
+    val pendingCaretakerRefreshToken: String? = null,
 ) {
     fun tokenFor(scope: CredentialScope): String? = when (scope) {
         CredentialScope.DEVICE -> deviceToken
         CredentialScope.OWNER -> ownerToken
+        CredentialScope.CARETAKER -> caretakerToken
     }
 
     fun expiresAtFor(scope: CredentialScope): Long? = when (scope) {
         CredentialScope.DEVICE -> deviceTokenExpiresAtMs
         CredentialScope.OWNER -> ownerTokenExpiresAtMs
+        CredentialScope.CARETAKER -> caretakerTokenExpiresAtMs
     }
 
     fun refreshTokenFor(scope: CredentialScope): String? = when (scope) {
         CredentialScope.DEVICE -> deviceRefreshToken
         CredentialScope.OWNER -> ownerRefreshToken
+        CredentialScope.CARETAKER -> caretakerRefreshToken
     }
 
     fun refreshExpiresAtFor(scope: CredentialScope): Long? = when (scope) {
         CredentialScope.DEVICE -> deviceRefreshExpiresAtMs
         CredentialScope.OWNER -> ownerRefreshExpiresAtMs
+        CredentialScope.CARETAKER -> caretakerRefreshExpiresAtMs
     }
 
     fun pendingRefreshTokenFor(scope: CredentialScope): String? = when (scope) {
         CredentialScope.DEVICE -> pendingDeviceRefreshToken
         CredentialScope.OWNER -> pendingOwnerRefreshToken
+        CredentialScope.CARETAKER -> pendingCaretakerRefreshToken
     }
 }
 
