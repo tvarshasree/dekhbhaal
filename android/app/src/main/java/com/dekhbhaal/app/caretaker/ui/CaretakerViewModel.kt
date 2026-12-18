@@ -36,6 +36,8 @@ data class CaretakerUiState(
     val allowDebugBaseUrl: Boolean = BuildConfig.ALLOW_DEBUG_BASE_URL,
     val isJoining: Boolean = false,
     @param:StringRes val joinErrorRes: Int? = null,
+    val isSendingTest: Boolean = false,
+    @param:StringRes val testResultRes: Int? = null,
 )
 
 class CaretakerViewModel(
@@ -79,6 +81,20 @@ class CaretakerViewModel(
         viewModelScope.launch {
             settingsStore.setAlertPreferences(preferences)
             refresh()
+        }
+    }
+
+    fun sendTestAlert() {
+        if (local.value.isSendingTest) return
+        local.update { it.copy(isSendingTest = true, testResultRes = null) }
+        viewModelScope.launch {
+            val accepted = gateway.requestTestAlert()
+            local.update {
+                it.copy(
+                    isSendingTest = false,
+                    testResultRes = if (accepted) R.string.alert_test_requested else R.string.alert_test_failed,
+                )
+            }
         }
     }
 

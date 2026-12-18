@@ -49,7 +49,7 @@ describe('P0-4 Notifier Stream Stub, Transaction Retries, and Log Redaction', ()
 
     expect(observedAlertPending).toEqual(['inc_ok']);
     expect(response.batchItemFailures).toEqual([{ itemIdentifier: 'stream-rec-fail' }]);
-    expect(logs.some((l) => l.includes('notifier_stub_skipped_state'))).toBe(true);
+    expect(logs.some((l) => l.includes('notifier_skipped_state'))).toBe(true);
   });
 
   it('redacts sensitive tokens, secrets, pairing codes, and Authorization headers', () => {

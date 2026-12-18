@@ -12,6 +12,10 @@ Parameters:
     NoEcho: true
     MinLength: 32
     Description: Secret used to HMAC-sign pagination and sync cursors (stored outside source control).
+  FcmParameterName:
+    Type: String
+    Default: /dekhbhaal/dev/fcm-service-account
+    Description: SSM SecureString holding the Firebase service-account key. Created by hand, never committed.
 
 Globals:
   Function:
@@ -357,6 +361,12 @@ Resources:
       LogGroupName: !Sub /aws/lambda/dekhbhaal-${Stage}-notifier
       RetentionInDays: 30
 
+  AlertTickLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/dekhbhaal-${Stage}-alerttick
+      RetentionInDays: 30
+
   # ==================== Least-Privilege IAM Roles (no '*' resources) ====================
 
   AuthorizerRole:
@@ -440,8 +450,11 @@ Resources:
                   - !GetAtt IncidentsTable.Arn
                   - !Sub ${IncidentsTable.Arn}/index/shedId-openedAt-index
               - Effect: Allow
-                Action: [dynamodb:Query]
+                Action: [dynamodb:PutItem, dynamodb:Query]
                 Resource: !GetAtt NotificationAttemptsTable.Arn
+              - Effect: Allow
+                Action: [lambda:InvokeFunction]
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:dekhbhaal-${Stage}-alerttick
               - Effect: Allow
                 Action: [dynamodb:PutItem, dynamodb:Query]
                 Resource: !GetAtt ResponseActionsTable.Arn
@@ -477,6 +490,95 @@ Resources:
               - Effect: Allow
                 Action: [sqs:SendMessage]
                 Resource: !GetAtt NotifierDlq.Arn
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource:
+                  - !GetAtt ShedsTable.Arn
+                  - !GetAtt IncidentsTable.Arn
+                  - !GetAtt DevicesTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:GetItem]
+                Resource: !GetAtt UsersTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:PutItem]
+                Resource: !GetAtt ShedChangesTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+                Resource: !GetAtt NotificationAttemptsTable.Arn
+              - Effect: Allow
+                Action: [scheduler:CreateSchedule]
+                Resource: !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/dekhbhaal-${Stage}-alerts/*
+              - Effect: Allow
+                Action: [iam:PassRole]
+                Resource: !GetAtt SchedulerInvokeRole.Arn
+              - Effect: Allow
+                Action: [ssm:GetParameter]
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${FcmParameterName}
+
+  SchedulerInvokeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub dekhbhaal-${Stage}-scheduler-invoke-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invoke-alert-tick
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:dekhbhaal-${Stage}-alerttick
+              - Effect: Allow
+                Action: [sqs:SendMessage]
+                Resource: !GetAtt AlertTickDlq.Arn
+
+  AlertTickRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub dekhbhaal-${Stage}-alerttick-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: alert-tick
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${AlertTickLogGroup.Arn}:*
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource:
+                  - !GetAtt ShedsTable.Arn
+                  - !GetAtt IncidentsTable.Arn
+                  - !GetAtt DevicesTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:GetItem]
+                Resource: !GetAtt UsersTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:PutItem]
+                Resource: !GetAtt ShedChangesTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+                Resource: !GetAtt NotificationAttemptsTable.Arn
+              - Effect: Allow
+                Action: [scheduler:CreateSchedule]
+                Resource: !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/dekhbhaal-${Stage}-alerts/*
+              - Effect: Allow
+                Action: [iam:PassRole]
+                Resource: !GetAtt SchedulerInvokeRole.Arn
+              - Effect: Allow
+                Action: [ssm:GetParameter]
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${FcmParameterName}
 
   # ==================== HTTP API + Functions ====================
 
@@ -491,6 +593,9 @@ Resources:
         POST /caretakers/join:
           ThrottlingRateLimit: 2
           ThrottlingBurstLimit: 5
+        POST /sheds/{shedId}/test-alert:
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 3
         POST /devices/refresh:
           ThrottlingRateLimit: 5
           ThrottlingBurstLimit: 10
@@ -553,6 +658,7 @@ Resources:
       Environment:
         Variables:
           CURSOR_HMAC_SECRET: !Ref CursorSigningSecret
+          ALERT_TICK_FUNCTION: !Sub dekhbhaal-${Stage}-alerttick
       Events:
         SetupShed:
           Type: HttpApi
@@ -590,6 +696,12 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /caretakers/{caretakerId}/preferences
             Method: PATCH
+        TestAlert:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /sheds/{shedId}/test-alert
+            Method: POST
         CreatePairingCode:
           Type: HttpApi
           Properties:
@@ -649,6 +761,14 @@ Resources:
       CodeUri: .
       Handler: notifier.handler
       Role: !GetAtt NotifierRole.Arn
+      Timeout: 30
+      Environment:
+        Variables:
+          FCM_PARAMETER_NAME: !Ref FcmParameterName
+          SCHEDULE_GROUP: !Sub dekhbhaal-${Stage}-alerts
+          ALERT_TICK_ARN: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:dekhbhaal-${Stage}-alerttick
+          ALERT_TICK_DLQ_ARN: !GetAtt AlertTickDlq.Arn
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerInvokeRole.Arn
       Events:
         IncidentsInsertStream:
           Type: DynamoDB
@@ -676,6 +796,31 @@ Resources:
         Format: esm
         OutExtension: [.js=.mjs]
         EntryPoints: [src/handlers/notifier.ts]
+
+  AlertTickFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: AlertTickLogGroup
+    Properties:
+      FunctionName: !Sub dekhbhaal-${Stage}-alerttick
+      CodeUri: .
+      Handler: alertTick.handler
+      Role: !GetAtt AlertTickRole.Arn
+      Timeout: 30
+      Environment:
+        Variables:
+          FCM_PARAMETER_NAME: !Ref FcmParameterName
+          SCHEDULE_GROUP: !Sub dekhbhaal-${Stage}-alerts
+          ALERT_TICK_ARN: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:dekhbhaal-${Stage}-alerttick
+          ALERT_TICK_DLQ_ARN: !GetAtt AlertTickDlq.Arn
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerInvokeRole.Arn
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension: [.js=.mjs]
+        EntryPoints: [src/handlers/alertTick.ts]
 
 Outputs:
   ApiBaseUrl:

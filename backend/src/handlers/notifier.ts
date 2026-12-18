@@ -1,18 +1,17 @@
 import type { DynamoDBBatchResponse, DynamoDBStreamEvent } from 'aws-lambda';
 import { defaultLogger, type RedactingLogger } from '../lib/logger';
+import { runStep } from '../lib/runStep';
+import { defaultAlertDeps } from './alertTick';
 
 export interface NotifierDeps {
   logger?: RedactingLogger;
-  /** In P0-4 stub, onRecord is a no-op; tests can inject per-record failure behavior. */
+  /** Sends the first alert step. Duplicated stream records are no-ops inside runStep. */
   onAlertPendingInsert?: (incidentId: string, shedId: string) => Promise<void>;
 }
 
 /**
- * P0-4 non-sending stream stub.
- * - Handles INSERT events only.
- * - Skips AWAITING_INTERRUPTION placeholder incidents.
- * - Sends zero FCM notifications.
- * - Reports exact `record.eventID` in `batchItemFailures` for any record that throws.
+ * Incident stream consumer: INSERT only, placeholders skipped, and each failed record is
+ * reported by its `eventID` so that only it is retried.
  */
 export async function handleNotifierStream(
   event: DynamoDBStreamEvent,
@@ -38,7 +37,7 @@ export async function handleNotifierStream(
 
       // Placeholder incidents in AWAITING_INTERRUPTION must never trigger notifications or escalation.
       if (state !== 'ALERT_PENDING') {
-        logger.info('notifier_stub_skipped_state', { eventId, incidentId, shedId, state });
+        logger.info('notifier_skipped_state', { eventId, incidentId, shedId, state });
         continue;
       }
 
@@ -46,9 +45,9 @@ export async function handleNotifierStream(
         await deps.onAlertPendingInsert(incidentId, shedId);
       }
 
-      logger.info('notifier_stub_insert_observed', { eventId, incidentId, shedId, state });
+      logger.info('notifier_insert_observed', { eventId, incidentId, shedId, state });
     } catch (err) {
-      logger.error('notifier_stub_record_failed', {
+      logger.error('notifier_record_failed', {
         eventId,
         errorMessage: (err as Error)?.message,
       });
@@ -59,4 +58,9 @@ export async function handleNotifierStream(
   return { batchItemFailures: failures };
 }
 
-export const handler = async (event: DynamoDBStreamEvent) => handleNotifierStream(event);
+export const handler = async (event: DynamoDBStreamEvent) =>
+  handleNotifierStream(event, {
+    onAlertPendingInsert: async (incidentId) => {
+      await runStep(incidentId, 0, defaultAlertDeps());
+    },
+  });

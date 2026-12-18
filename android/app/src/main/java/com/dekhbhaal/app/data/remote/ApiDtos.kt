@@ -180,3 +180,6 @@ data class CaretakerPreferencesRequest(
     val vibration: Boolean,
     val notificationsEnabled: Boolean,
 )
+
+@Serializable
+data class TestAlertRequest(val caretakerId: String)

@@ -40,6 +40,13 @@ interface DekhBhaalApi {
         @Body request: CaretakerPreferencesRequest,
     ): Response<Unit>
 
+    @POST("sheds/{shedId}/test-alert")
+    suspend fun sendTestAlert(
+        @Header("Authorization") authorization: String,
+        @Path("shedId") shedId: String,
+        @Body request: TestAlertRequest,
+    ): Response<Unit>
+
     @POST("sheds/{shedId}/pairing-code")
     suspend fun createPairingCode(
         @Header("Authorization") authorization: String,

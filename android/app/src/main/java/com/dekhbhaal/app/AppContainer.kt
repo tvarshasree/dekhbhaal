@@ -1,5 +1,7 @@
 package com.dekhbhaal.app
 
+import com.dekhbhaal.app.caretaker.NotificationAlertPoster
+import com.dekhbhaal.app.caretaker.AlertPushHandler
 import com.dekhbhaal.app.caretaker.AlertChannelManager
 import android.content.Context
 import com.dekhbhaal.app.core.AndroidConnectivityObserver
@@ -62,6 +64,16 @@ class AppContainer(context: Context) {
     }
 
     val alertChannels by lazy { AlertChannelManager(appContext) }
+
+    /** For the push receiver, which is added once a Firebase project exists. */
+    val alertPushHandler by lazy {
+        AlertPushHandler(
+            database = database,
+            role = { settingsStore.settings.first().role },
+            preferences = { settingsStore.settings.first().alertPreferences },
+            poster = NotificationAlertPoster(appContext, alertChannels),
+        )
+    }
 
     private val okHttpClient by lazy { DekhBhaalApiFactory.defaultOkHttpClient() }
 

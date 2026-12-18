@@ -201,4 +201,11 @@
     <string name="alert_sms_email_message">Not available in this version.</string>
     <string name="alerts_off_title">Alerts are OFF</string>
     <string name="alerts_off_message">You will not hear alerts. Turn on notifications and sound for this app.</string>
+    <string name="alert_interruption_title">Possible power interruption: %1$s</string>
+    <string name="alert_interruption_text">The shed phone stopped charging at %1$s. Please check the shed.</string>
+    <string name="alert_test_title">Test alert: %1$s</string>
+    <string name="alert_test_text">This is only a test, sent at %1$s.</string>
+    <string name="alert_test_action">Send test alert</string>
+    <string name="alert_test_requested">The server accepted the request. This version cannot receive push alerts yet, so nothing will arrive on this phone.</string>
+    <string name="alert_test_failed">The test could not be requested. Check your connection and try again.</string>
 </resources>

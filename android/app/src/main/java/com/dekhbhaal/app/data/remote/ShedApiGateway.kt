@@ -586,6 +586,25 @@ class ShedApiGateway(
         }
     }
 
+    /** Asks the server to push a test alert to this caretaker. True means the server accepted the request. */
+    suspend fun requestTestAlert(): Boolean {
+        val membership = settingsStore.settings.first().caretaker ?: return false
+        when (proactiveRefreshIfNeeded(CredentialScope.CARETAKER)) {
+            is RefreshOutcome.KeystoreUnavailable, is RefreshOutcome.AuthRequired -> return false
+            else -> Unit
+        }
+        val token = credentialStore.readCredentials().getOrNull()?.caretakerToken ?: return false
+        return try {
+            apiProvider()
+                .sendTestAlert("Bearer $token", membership.shedId, TestAlertRequest(membership.caretakerId))
+                .isSuccessful
+        } catch (_: IOException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
+
     /** Pairing code creation strictly uses [CredentialScope.OWNER] (`ownerToken`), never `deviceToken`. */
     suspend fun createPairingCode(
         shedId: String,

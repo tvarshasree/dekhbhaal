@@ -154,7 +154,7 @@ function validateRawEvent(raw: unknown): { ok: true; value: ParsedEvent } | { ok
   };
 }
 
-function summarizeIncident(inc: IncidentRow) {
+export function summarizeIncident(inc: IncidentRow) {
   return {
     incidentId: inc.incidentId,
     state: inc.state,

@@ -178,6 +178,7 @@ fun DekhBhaalNavHost(container: AppContainer) {
                 uiState = uiState,
                 onRefresh = caretakerViewModel::refresh,
                 onPreferencesChanged = caretakerViewModel::setPreferences,
+                onSendTest = caretakerViewModel::sendTestAlert,
                 onBack = { navController.popBackStack() },
             )
         }

@@ -196,4 +196,11 @@
     <string name="alert_sms_email_message">इस संस्करण में उपलब्ध नहीं है।</string>
     <string name="alerts_off_title">अलर्ट बंद हैं</string>
     <string name="alerts_off_message">आपको अलर्ट सुनाई नहीं देंगे। इस ऐप की सूचनाएँ और आवाज़ चालू करें।</string>
+    <string name="alert_interruption_title">बिजली की संभावित रुकावट: %1$s</string>
+    <string name="alert_interruption_text">%1$s बजे शेड फ़ोन की चार्जिंग रुक गई। कृपया शेड देखें।</string>
+    <string name="alert_test_title">परीक्षण अलर्ट: %1$s</string>
+    <string name="alert_test_text">यह केवल परीक्षण है, %1$s बजे भेजा गया।</string>
+    <string name="alert_test_action">परीक्षण अलर्ट भेजें</string>
+    <string name="alert_test_requested">सर्वर ने अनुरोध स्वीकार कर लिया। यह संस्करण अभी पुश अलर्ट नहीं पा सकता, इसलिए इस फ़ोन पर कुछ नहीं आएगा।</string>
+    <string name="alert_test_failed">परीक्षण का अनुरोध नहीं हो सका। कनेक्शन जाँचकर फिर से कोशिश करें।</string>
 </resources>

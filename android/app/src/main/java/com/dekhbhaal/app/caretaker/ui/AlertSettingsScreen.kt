@@ -1,5 +1,6 @@
 package com.dekhbhaal.app.caretaker.ui
 
+import com.dekhbhaal.app.ui.components.SecondaryButton
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +27,7 @@ fun AlertSettingsScreen(
     uiState: CaretakerUiState,
     onRefresh: () -> Unit,
     onPreferencesChanged: (AlertPreferences) -> Unit,
+    onSendTest: () -> Unit,
     onBack: () -> Unit,
 ) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onRefresh() }
@@ -69,6 +71,17 @@ fun AlertSettingsScreen(
                 title = stringResource(R.string.alert_vibration_off),
                 selected = !preferences.vibration,
                 onSelect = { onPreferencesChanged(preferences.copy(vibration = false)) },
+            )
+        }
+        SecondaryButton(
+            text = stringResource(R.string.alert_test_action),
+            onClick = onSendTest,
+        )
+        uiState.testResultRes?.let {
+            NoteCard(
+                title = stringResource(R.string.alert_test_action),
+                message = stringResource(it),
+                icon = DekhBhaalIcons.Bell,
             )
         }
         NoteCard(
