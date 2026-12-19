@@ -1,5 +1,6 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import { LambdaAlertInvoker, type AlertInvoker } from '../lib/alertClients';
 import { newId } from '../lib/crypto';
 import type { AuthContext, DeviceRole, TokenScope, UserRole } from '../lib/authz';
 import { loadConfig, type BackendConfig } from '../lib/config';
@@ -8,12 +9,14 @@ import { ApiError, errorResponse, type ApiErrorCode } from '../lib/errors';
 import { defaultLogger, type RedactingLogger } from '../lib/logger';
 import { JoinRateLimiter } from '../lib/rateLimit';
 import { headerOf } from '../lib/validation';
+import { handleCaretakerPreferences, handleRegisterToken } from '../routes/caretakers';
 import { handleRefreshDevice } from '../routes/devices';
 import { handleEventsBatch } from '../routes/events';
 import { handleGetShedStatus, handlePostHeartbeat } from '../routes/heartbeat';
 import { handleGetIncident, handleListIncidents, handleSyncChanges } from '../routes/incidents';
 import { handleCaretakerJoin, handleCreatePairingCode } from '../routes/pairing';
 import { handleSetupShed } from '../routes/setup';
+import { handleTestAlert } from '../routes/testAlert';
 import { authenticateBearer } from './authorizer';
 
 export interface ApiDeps {
@@ -21,6 +24,7 @@ export interface ApiDeps {
   config: BackendConfig;
   logger?: RedactingLogger;
   nowMs?: () => number;
+  alerts?: AlertInvoker;
 }
 
 function normalizePath(rawPath: string): string {
@@ -90,12 +94,29 @@ export async function routeApiEvent(
 
     const auth = await authFromEventOrToken(event, deps);
 
+    if (method === 'POST' && path === '/devices/register-token') {
+      return await handleRegisterToken(event, auth, requestId, deps);
+    }
+
+    const preferencesMatch = path.match(/^\/caretakers\/([^/]+)\/preferences$/);
+    if (method === 'PATCH' && preferencesMatch) {
+      return await handleCaretakerPreferences(event, decodeURIComponent(preferencesMatch[1]), auth, requestId, deps);
+    }
+
     const pairingMatch = path.match(/^\/sheds\/([^/]+)\/pairing-code$/);
     if (method === 'POST' && pairingMatch) {
       const rateLimiter = new JoinRateLimiter(deps.doc, deps.config.rateLimitsTable);
       return await handleCreatePairingCode(event, decodeURIComponent(pairingMatch[1]), auth, requestId, {
         ...deps,
         rateLimiter,
+      });
+    }
+
+    const testAlertMatch = path.match(/^\/sheds\/([^/]+)\/test-alert$/);
+    if (method === 'POST' && testAlertMatch) {
+      return await handleTestAlert(event, decodeURIComponent(testAlertMatch[1]), auth, requestId, {
+        ...deps,
+        alerts: deps.alerts ?? new LambdaAlertInvoker(),
       });
     }
 

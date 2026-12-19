@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Referenced by name in AlertChannelManager, so resource shrinking must not remove it. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/alert_custom" />

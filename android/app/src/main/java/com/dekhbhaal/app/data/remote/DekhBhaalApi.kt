@@ -1,5 +1,6 @@
 package com.dekhbhaal.app.data.remote
 
+import retrofit2.http.PATCH
 import com.dekhbhaal.app.BuildConfig
 import com.dekhbhaal.app.data.prefs.AppSettings
 import kotlinx.serialization.json.Json
@@ -28,6 +29,23 @@ interface DekhBhaalApi {
     suspend fun refreshToken(
         @Body request: RefreshDeviceRequest,
     ): Response<RefreshTokenResponse>
+
+    @POST("caretakers/join")
+    suspend fun joinShed(@Body request: CaretakerJoinRequest): Response<CaretakerJoinResponse>
+
+    @PATCH("caretakers/{caretakerId}/preferences")
+    suspend fun updateCaretakerPreferences(
+        @Header("Authorization") authorization: String,
+        @Path("caretakerId") caretakerId: String,
+        @Body request: CaretakerPreferencesRequest,
+    ): Response<Unit>
+
+    @POST("sheds/{shedId}/test-alert")
+    suspend fun sendTestAlert(
+        @Header("Authorization") authorization: String,
+        @Path("shedId") shedId: String,
+        @Body request: TestAlertRequest,
+    ): Response<Unit>
 
     @POST("sheds/{shedId}/pairing-code")
     suspend fun createPairingCode(

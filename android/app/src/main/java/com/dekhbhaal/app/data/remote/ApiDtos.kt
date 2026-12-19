@@ -152,3 +152,34 @@ data class SyncResponse(
 data class ApiErrorEnvelope(
     val error: ApiErrorDetailDto? = null,
 )
+
+@Serializable
+data class CaretakerJoinRequest(
+    val pairingCode: String,
+    val name: String,
+    val language: String,
+    val appVersion: String,
+)
+
+@Serializable
+data class CaretakerJoinResponse(
+    val caretakerId: String,
+    val deviceToken: String,
+    val tokenExpiresAt: String,
+    val deviceRefreshToken: String,
+    val deviceRefreshExpiresAt: String,
+    val shedId: String,
+    val shedName: String,
+    val rank: String,
+    val backupOrder: Int? = null,
+)
+
+@Serializable
+data class CaretakerPreferencesRequest(
+    val soundMode: String,
+    val vibration: Boolean,
+    val notificationsEnabled: Boolean,
+)
+
+@Serializable
+data class TestAlertRequest(val caretakerId: String)

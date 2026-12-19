@@ -242,6 +242,8 @@ export async function handleCaretakerJoin(
                   Item: {
                     userId: caretakerId,
                     shedId: codeItem.shedId,
+                    // Lets alert delivery find this caretaker's phone.
+                    deviceId,
                     name,
                     role: 'CARETAKER',
                     caretakerRank: codeItem.rank,

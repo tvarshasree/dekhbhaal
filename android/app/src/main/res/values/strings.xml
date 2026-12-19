@@ -96,9 +96,7 @@
     <string name="status_label_charging">Charging</string>
     <string name="status_label_internet">Internet</string>
     <string name="status_label_last_sync">Last sync</string>
-    <string name="status_label_shed_phone">Shed phone</string>
     <string name="status_value_after_setup">Starts after setup</string>
-    <string name="status_value_after_joining">Starts after you join a shed</string>
 
     <!-- Status names (brief §9), used from P0-3 onward. Charging loss is never described as a confirmed power cut. -->
     <string name="status_monitoring" tools:ignore="UnusedResources">Monitoring</string>
@@ -180,4 +178,34 @@
     <string name="confirm_role_message">Monitoring on this phone will stop, and possible power interruptions will not be recorded.</string>
     <string name="confirm_role_change">Change role</string>
     <string name="confirm_cancel">Cancel</string>
+    <string name="alert_channel_name">Shed alerts</string>
+    <string name="alert_channel_description">Alerts about the shed you look after.</string>
+    <string name="join_title">Join a shed</string>
+    <string name="join_intro">Enter the 6-digit code shown on the shed phone.</string>
+    <string name="join_name_label">Your name</string>
+    <string name="join_submit">Join</string>
+    <string name="join_in_progress">Joining…</string>
+    <string name="join_error_code_not_found">That code was not recognised. Check it and try again.</string>
+    <string name="home_caretaker_joined_title">Joined %1$s</string>
+    <string name="home_caretaker_joined_message">Alert delivery is not available in this version yet. Do not rely on this phone for warnings.</string>
+    <string name="caretaker_rejoin_message">This phone lost access to the shed. Ask for a new code and join again.</string>
+    <string name="status_label_your_role">Your role</string>
+    <string name="alert_settings_title">Alert settings</string>
+    <string name="alert_sound_header">Sound</string>
+    <string name="alert_sound_default">Default phone sound</string>
+    <string name="alert_sound_custom">DekhBhaal sound</string>
+    <string name="alert_vibration_header">Vibration</string>
+    <string name="alert_vibration_on">Vibrate</string>
+    <string name="alert_vibration_off">No vibration</string>
+    <string name="alert_sms_email_title">SMS and email</string>
+    <string name="alert_sms_email_message">Not available in this version.</string>
+    <string name="alerts_off_title">Alerts are OFF</string>
+    <string name="alerts_off_message">You will not hear alerts. Turn on notifications and sound for this app.</string>
+    <string name="alert_interruption_title">Possible power interruption: %1$s</string>
+    <string name="alert_interruption_text">The shed phone stopped charging at %1$s. Please check the shed.</string>
+    <string name="alert_test_title">Test alert: %1$s</string>
+    <string name="alert_test_text">This is only a test, sent at %1$s.</string>
+    <string name="alert_test_action">Send test alert</string>
+    <string name="alert_test_requested">The server accepted the request. This version cannot receive push alerts yet, so nothing will arrive on this phone.</string>
+    <string name="alert_test_failed">The test could not be requested. Check your connection and try again.</string>
 </resources>
