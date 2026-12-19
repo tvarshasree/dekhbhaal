@@ -86,10 +86,13 @@ fun CaretakerHomeScreen(
                     onPrimaryClick = onJoin,
                 )
             }
+            val ready = uiState.alertsEnabled && !uiState.needsRejoin
             StatusHeroCard(
                 title = stringResource(R.string.home_caretaker_joined_title, membership.shedName),
-                message = stringResource(R.string.home_caretaker_joined_message),
-                tone = StatusTone.WARNING,
+                message = stringResource(
+                    if (ready) R.string.home_caretaker_joined_message else R.string.home_caretaker_not_ready_message,
+                ),
+                tone = if (ready) StatusTone.GOOD else StatusTone.WARNING,
                 icon = DekhBhaalIcons.Shed,
             )
             SectionHeader(stringResource(R.string.section_status))

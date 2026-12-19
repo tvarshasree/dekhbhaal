@@ -84,10 +84,5 @@ fun AlertSettingsScreen(
                 icon = DekhBhaalIcons.Bell,
             )
         }
-        NoteCard(
-            title = stringResource(R.string.alert_sms_email_title),
-            message = stringResource(R.string.alert_sms_email_message),
-            icon = DekhBhaalIcons.Silent,
-        )
     }
 }

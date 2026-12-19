@@ -2,16 +2,16 @@
 
 Poultry shed monitoring and caretaker alerts. A phone left in the shed watches its charger; a possible power interruption is meant to alert the caretaker's phone. The shed phone never sounds an alarm.
 
-**The app is not finished: the backend is not deployed, so a caretaker cannot receive an alert yet.**
+**The app is not finished.** The backend is deployed and a caretaker phone receives push alerts, but caretakers cannot respond to them yet.
 
 ## Status
 
 | Part | What it covers | State |
 |---|---|---|
 | P0-1 to P0-3 | Language and role, charging detection, offline event storage, background monitoring | In `main` |
-| P0-4, P0-5 | Backend core, shed registration, sync, heartbeat | In `main`, never run on AWS |
-| P0-6, P0-7 | Caretaker join, alert settings, alert delivery logic, test alert | In `main`, partly tested on a phone, never run on AWS |
-| Push receiver | Receives alerts and registers the phone with the server | In `main`; a push token was issued on a phone, no real alert received yet |
+| P0-4, P0-5 | Backend core, shed registration, sync, heartbeat | In `main`, deployed, smoke test passed |
+| P0-6, P0-7 | Caretaker join, alert settings, alert delivery logic, test alert | In `main`, deployed; caretaker join and test alert passed on a phone |
+| Push receiver | Receives alerts and registers the phone with the server | In `main`; test alert and simulated interruption received on a phone |
 | P0-8 to P0-10 | Responses, escalation, demo | Not started |
 
 ## Layout
@@ -48,10 +48,9 @@ A debug build can point at another HTTPS server with `-Pdekhbhaal.debugApiBaseUr
 ## Before the next implementation (P0-8)
 
 - [x] **Firebase project** `dekhbhaal`, with the Android app registered. `google-services.json` is git-ignored.
-- [ ] **AWS permission**: `cloudformation:ListStacks` is denied by an organization policy in `ap-south-1`. Ask which regions and services are allowed. Do not change region to get around the policy.
-- [ ] **Deploy and smoke test** the backend (`sam deploy`, then `scripts/smoke.ps1`), with a cursor signing secret of 32 characters or more, and a Firebase service-account key (kept out of the repository) stored in SSM Parameter Store.
+- [x] **Backend deployed** to `ap-southeast-2` (Sydney), with the Firebase service-account key in SSM Parameter Store. `scripts/smoke.ps1` passes.
 - [ ] **Release server address**: replace the placeholder `prodApiBaseUrl` in `android/app/build.gradle.kts`.
-- [ ] **Remaining phone tests**: caretaker join and alert settings against the deployed backend. The database upgrade has passed.
+- [ ] **Remaining phone tests**: a real shed phone and caretaker phone together, alerts on a locked phone and under Do Not Disturb.
 - [ ] **Hindi review** by a native reader.
 - [ ] **Second phone** (OPPO) for caretaker tests.
 
@@ -59,10 +58,9 @@ A debug build can point at another HTTPS server with `-Pdekhbhaal.debugApiBaseUr
 
 | Task | Needs |
 |---|---|
-| End-to-end test of a real push alert | Deployed backend |
 | P0-8: Acknowledge, Going, Power back, Need help, Resolve, including offline | |
 | P0-9: escalation to backups, repeats, charging-resumed message | Deployed backend to verify |
-| P0-10: demo runbook and two full rehearsals (English and Hindi) | AWS, two phones |
+| P0-10: demo runbook and two full rehearsals (English and Hindi) | Two phones |
 | P1: retry and recovery of failed alerts, alarms | |
 | P1: caretaker dashboard, history, offline sync | |
 | P1: token revocation, user, preference and policy screens | |

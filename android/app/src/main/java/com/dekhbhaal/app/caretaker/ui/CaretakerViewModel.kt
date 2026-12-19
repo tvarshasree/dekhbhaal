@@ -95,7 +95,7 @@ class CaretakerViewModel(
             local.update {
                 it.copy(
                     isSendingTest = false,
-                    testResultRes = if (accepted) R.string.alert_test_requested else R.string.alert_test_failed,
+                    testResultRes = if (accepted) null else R.string.alert_test_failed,
                 )
             }
         }
