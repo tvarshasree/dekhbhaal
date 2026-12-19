@@ -62,8 +62,10 @@ class AlertPushHandler(
     private val preferences: suspend () -> AlertPreferences,
     private val poster: AlertPoster,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    private val cancel: (String) -> Unit = {},
 ) {
     suspend fun handle(data: Map<String, String>): AlertDecision {
+        if (data["type"] == "INCIDENT_UPDATE") return answeredElsewhere(data["incidentId"])
         val push = AlertPush.from(data) ?: return AlertDecision.IGNORE
         val currentRole = role()
         if (currentRole != PhoneRole.CARETAKER) return AlertDecision.IGNORE
@@ -90,6 +92,18 @@ class AlertPushHandler(
         }
         if (decision == AlertDecision.ALERT) poster.post(push, preferences())
         return decision
+    }
+
+    /** Another phone answered: stop ringing, and stay silent for any alert still on its way. */
+    private suspend fun answeredElsewhere(incidentId: String?): AlertDecision {
+        if (incidentId.isNullOrBlank() || role() != PhoneRole.CARETAKER) return AlertDecision.IGNORE
+        val dao = database.caretakerAlertDao()
+        database.withTransaction {
+            val existing = dao.incident(incidentId) ?: CaretakerIncidentEntity(incidentId, "", nowMs(), 0)
+            dao.upsert(existing.copy(ackAtMs = existing.ackAtMs ?: nowMs()))
+        }
+        cancel(incidentId)
+        return AlertDecision.SILENT
     }
 
     private companion object {

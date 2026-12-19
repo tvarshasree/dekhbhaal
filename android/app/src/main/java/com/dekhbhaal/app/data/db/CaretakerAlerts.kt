@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 /** One row per received push attempt, so a duplicate delivery is ignored (ARCHITECTURE §6.1). */
 @Entity(tableName = "seen_attempts")
@@ -31,6 +32,8 @@ data class CaretakerIncidentEntity(
 
     companion object {
         const val ACK_NONE = "NONE"
+        const val ACK_PENDING_UPLOAD = "PENDING_UPLOAD"
+        const val ACK_SENT = "SENT"
     }
 }
 
@@ -45,6 +48,12 @@ interface CaretakerAlertDao {
 
     @Query("SELECT * FROM caretaker_incidents WHERE incident_id = :incidentId")
     suspend fun incident(incidentId: String): CaretakerIncidentEntity?
+
+    @Query(
+        "SELECT * FROM caretaker_incidents WHERE local_ack_state = 'NONE' AND ack_at_ms IS NULL " +
+            "AND resolved_at_ms IS NULL AND opened_at_ms > :sinceMs ORDER BY opened_at_ms DESC",
+    )
+    fun observeUnanswered(sinceMs: Long): Flow<List<CaretakerIncidentEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(incident: CaretakerIncidentEntity)

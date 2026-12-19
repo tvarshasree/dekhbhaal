@@ -4,7 +4,8 @@ import { sha256Hex } from './crypto';
 
 export type AlertTickPayload =
   | { kind: 'step'; incidentId: string; stepIndex: number }
-  | { kind: 'test'; testId: string };
+  | { kind: 'test'; testId: string }
+  | { kind: 'update'; incidentId: string };
 
 export interface StepScheduler {
   schedule(incidentId: string, stepIndex: number, atMs: number): Promise<void>;

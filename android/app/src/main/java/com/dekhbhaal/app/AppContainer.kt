@@ -4,6 +4,7 @@ import com.dekhbhaal.app.caretaker.NotificationAlertPoster
 import com.dekhbhaal.app.caretaker.FirebasePushTokenSource
 import com.dekhbhaal.app.caretaker.PushTokenSource
 import com.dekhbhaal.app.caretaker.AlertPushHandler
+import com.dekhbhaal.app.caretaker.Acknowledger
 import com.dekhbhaal.app.caretaker.AlertChannelManager
 import android.content.Context
 import com.dekhbhaal.app.core.AndroidConnectivityObserver
@@ -67,6 +68,12 @@ class AppContainer(context: Context) {
 
     val alertChannels by lazy { AlertChannelManager(appContext) }
 
+    val acknowledger by lazy { Acknowledger(appContext, database) }
+
+    val openAlerts by lazy {
+        database.caretakerAlertDao().observeUnanswered(System.currentTimeMillis() - OPEN_ALERT_WINDOW_MS)
+    }
+
     val pushTokenSource: PushTokenSource by lazy { FirebasePushTokenSource(appContext) }
 
     val alertPushHandler by lazy {
@@ -75,6 +82,7 @@ class AppContainer(context: Context) {
             role = { settingsStore.settings.first().role },
             preferences = { settingsStore.settings.first().alertPreferences },
             poster = NotificationAlertPoster(appContext, alertChannels),
+            cancel = { NotificationAlertPoster.cancel(appContext, it) },
         )
     }
 
@@ -123,5 +131,9 @@ class AppContainer(context: Context) {
                 workScheduler.enqueueOpportunisticHeartbeat()
             },
         )
+    }
+
+    private companion object {
+        const val OPEN_ALERT_WINDOW_MS = 24L * 60 * 60 * 1000
     }
 }

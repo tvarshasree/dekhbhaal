@@ -2,7 +2,7 @@ import { EventBridgeStepScheduler, type AlertTickPayload } from '../lib/alertCli
 import { loadConfig } from '../lib/config';
 import { createDynamoClients } from '../lib/dynamo';
 import { FcmSender, ssmServiceAccountLoader } from '../lib/push';
-import { runStep, sendTestAlerts, type AlertDeps } from '../lib/runStep';
+import { runStep, sendIncidentUpdate, sendTestAlerts, type AlertDeps } from '../lib/runStep';
 
 let cached: AlertDeps | undefined;
 
@@ -23,6 +23,8 @@ export function defaultAlertDeps(): AlertDeps {
 export async function handleAlertTick(payload: AlertTickPayload, deps: AlertDeps): Promise<void> {
   if (payload.kind === 'test') {
     await sendTestAlerts(payload.testId, deps);
+  } else if (payload.kind === 'update') {
+    await sendIncidentUpdate(payload.incidentId, deps);
   } else {
     await runStep(payload.incidentId, payload.stepIndex, deps);
   }

@@ -124,6 +124,7 @@ fun DekhBhaalNavHost(container: AppContainer) {
                         onAlertSettings = { navController.navigate(Routes.ALERT_SETTINGS) },
                         onChangeLanguage = toLanguage,
                         onChangeRole = toRole,
+                        onAcknowledge = caretakerViewModel::acknowledge,
                     )
                 }
                 else -> {
@@ -248,6 +249,8 @@ private fun caretakerViewModel(container: AppContainer): CaretakerViewModel = vi
         channels = container.alertChannels,
         connectivity = container.connectivityObserver,
         pushToken = container.pushTokenSource,
+        openAlerts = container.openAlerts,
+        onAcknowledge = container.acknowledger::acknowledge,
     ),
 )
 

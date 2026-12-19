@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.dekhbhaal.app.shed.ui.formatTime
 import com.dekhbhaal.app.R
 import com.dekhbhaal.app.core.SystemDeviceState
 import com.dekhbhaal.app.shed.ui.launchSafely
@@ -47,6 +48,7 @@ fun CaretakerHomeScreen(
     onAlertSettings: () -> Unit,
     onChangeLanguage: () -> Unit,
     onChangeRole: () -> Unit,
+    onAcknowledge: (String) -> Unit,
 ) {
     LifecycleResumeEffect(Unit) {
         onRefresh()
@@ -75,6 +77,20 @@ fun CaretakerHomeScreen(
                 onPrimaryClick = onJoin,
             )
         } else {
+            uiState.openAlerts.forEach { alert ->
+                ActionCard(
+                    title = stringResource(R.string.alert_open_title),
+                    message = stringResource(
+                        R.string.alert_open_message,
+                        alert.shedName,
+                        formatTime(alert.openedAtMs),
+                    ),
+                    tone = StatusTone.ALERT,
+                    icon = DekhBhaalIcons.Attention,
+                    primaryLabel = stringResource(R.string.alert_ack_action),
+                    onPrimaryClick = { onAcknowledge(alert.incidentId) },
+                )
+            }
             if (!uiState.alertsEnabled) AlertsOffBanner(onRefresh)
             if (uiState.needsRejoin) {
                 ActionCard(
