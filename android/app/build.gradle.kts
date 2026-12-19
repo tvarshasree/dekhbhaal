@@ -6,6 +6,11 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// The file is not committed. Without it the app still builds, but receives no push alerts.
+if (file("google-services.json").exists()) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+}
+
 val prodApiBaseUrl = "https://api.dekhbhaal.example/v1/"
 require(prodApiBaseUrl.startsWith("https://")) { "Production API_BASE_URL must use HTTPS." }
 
@@ -93,6 +98,8 @@ dependencies {
     implementation(libs.retrofit.converter.kotlinx.serialization)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     ksp(libs.androidx.room.compiler)
     debugImplementation(libs.androidx.compose.ui.tooling)
 

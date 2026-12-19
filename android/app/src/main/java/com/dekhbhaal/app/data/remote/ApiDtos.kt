@@ -182,4 +182,7 @@ data class CaretakerPreferencesRequest(
 )
 
 @Serializable
+data class RegisterTokenRequest(val fcmToken: String)
+
+@Serializable
 data class TestAlertRequest(val caretakerId: String)

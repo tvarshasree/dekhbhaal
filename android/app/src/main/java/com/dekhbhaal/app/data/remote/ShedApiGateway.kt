@@ -586,6 +586,40 @@ class ShedApiGateway(
         }
     }
 
+    private var registeredPushToken: String? = null
+
+    /** Tells the server where to push this caretaker's alerts. False if it has not been told. */
+    suspend fun registerPushToken(fcmToken: String): Boolean {
+        val caretakerId = settingsStore.settings.first().caretaker?.caretakerId ?: return false
+        val state = "$caretakerId|$fcmToken"
+        if (registeredPushToken == state) return true
+        when (proactiveRefreshIfNeeded(CredentialScope.CARETAKER)) {
+            is RefreshOutcome.KeystoreUnavailable, is RefreshOutcome.AuthRequired -> return false
+            else -> Unit
+        }
+        val token = credentialStore.readCredentials().getOrNull()?.caretakerToken ?: return false
+        val request = RegisterTokenRequest(fcmToken)
+        return try {
+            val api = apiProvider()
+            var resp = api.registerPushToken("Bearer $token", request)
+            if (resp.code() == 401) {
+                val recovered = proactiveRefreshIfNeeded(
+                    CredentialScope.CARETAKER,
+                    force = true,
+                    rejectedAccessToken = token,
+                )
+                if (recovered !is RefreshOutcome.Success) return false
+                resp = api.registerPushToken("Bearer ${recovered.token}", request)
+            }
+            if (resp.isSuccessful) registeredPushToken = state
+            resp.isSuccessful
+        } catch (_: IOException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
+
     /** Asks the server to push a test alert to this caretaker. True means the server accepted the request. */
     suspend fun requestTestAlert(): Boolean {
         val membership = settingsStore.settings.first().caretaker ?: return false

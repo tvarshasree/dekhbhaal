@@ -247,6 +247,7 @@ private fun caretakerViewModel(container: AppContainer): CaretakerViewModel = vi
         gateway = container.apiGateway,
         channels = container.alertChannels,
         connectivity = container.connectivityObserver,
+        pushToken = container.pushTokenSource,
     ),
 )
 

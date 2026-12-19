@@ -105,6 +105,29 @@ class CaretakerGatewayTest {
     }
 
     @Test
+    fun thePushTokenIsSentOnceJoinedAndRetriedAfterAFailure() = runTest {
+        assertTrue(!gateway.registerPushToken("fcm-1"))
+        assertEquals(0, server.requestCount)
+        join()
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertTrue(!gateway.registerPushToken("fcm-1"))
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"registered":true}"""))
+        assertTrue(gateway.registerPushToken("fcm-1"))
+        val sent = server.takeRequest()
+        assertEquals("/v1/devices/register-token", sent.path)
+        assertEquals("Bearer ct-token", sent.getHeader("Authorization"))
+        assertTrue(sent.body.readUtf8().contains("\"fcmToken\":\"fcm-1\""))
+
+        val count = server.requestCount
+        assertTrue(gateway.registerPushToken("fcm-1"))
+        assertEquals(count, server.requestCount)
+    }
+
+    @Test
     fun eachSoundAndVibrationChoiceHasItsOwnChannel() {
         val ids = listOf(true, false).flatMap { sound ->
             listOf(true, false).map { AlertPreferences(sound, it).channelId }
