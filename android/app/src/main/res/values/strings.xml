@@ -206,4 +206,8 @@
     <string name="alert_test_text">This is only a test, sent at %1$s.</string>
     <string name="alert_test_action">Send test alert</string>
     <string name="alert_test_failed">The test could not be requested. Check your connection and try again.</string>
+    <string name="alert_ack_action">Acknowledge</string>
+    <string name="alert_stop_action">Stop</string>
+    <string name="alert_open_title">Possible power interruption</string>
+    <string name="alert_open_message">%1$s at %2$s. Acknowledge to stop the alarm and the backup alerts.</string>
 </resources>

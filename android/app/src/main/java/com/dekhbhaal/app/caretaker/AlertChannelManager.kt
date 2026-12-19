@@ -12,7 +12,7 @@ import com.dekhbhaal.app.core.SystemDeviceState
 data class AlertPreferences(val customSound: Boolean = false, val vibration: Boolean = true) {
     /** A channel's sound and vibration cannot change after creation, so each combination has its own id. */
     val channelId: String
-        get() = "${CHANNEL_PREFIX}${if (customSound) "custom" else "default"}_${if (vibration) "vib" else "novib"}"
+        get() = "${CHANNEL_PREFIX}alarm_${if (customSound) "custom" else "default"}_${if (vibration) "vib" else "novib"}"
 
     companion object {
         const val CHANNEL_PREFIX = "caretaker_alerts_"
@@ -39,7 +39,7 @@ class AlertChannelManager(context: Context) : AlertChannels {
         val sound = if (preferences.customSound) {
             Uri.parse("android.resource://${appContext.packageName}/raw/alert_custom")
         } else {
-            Settings.System.DEFAULT_NOTIFICATION_URI
+            Settings.System.DEFAULT_ALARM_ALERT_URI
         }
         val channel = NotificationChannel(
             preferences.channelId,
@@ -50,7 +50,7 @@ class AlertChannelManager(context: Context) : AlertChannels {
             setSound(
                 sound,
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build(),
             )

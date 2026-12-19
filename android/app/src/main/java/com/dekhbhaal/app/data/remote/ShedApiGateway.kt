@@ -68,6 +68,8 @@ sealed interface RefreshOutcome {
     data object KeystoreUnavailable : RefreshOutcome
 }
 
+enum class AckOutcome { DONE, RETRY, REFUSED }
+
 /**
  * Coordinates authenticated API calls against [DekhBhaalApi], keeping [CredentialScope.DEVICE]
  * and [CredentialScope.OWNER] credentials completely separate, preserving recovery secrets until
@@ -617,6 +619,38 @@ class ShedApiGateway(
             false
         } catch (_: IllegalArgumentException) {
             false
+        }
+    }
+
+    /** Tells the server this caretaker has seen the alert, which stops the escalation. */
+    suspend fun acknowledge(incidentId: String): AckOutcome {
+        when (proactiveRefreshIfNeeded(CredentialScope.CARETAKER)) {
+            is RefreshOutcome.AuthRequired -> return AckOutcome.REFUSED
+            is RefreshOutcome.KeystoreUnavailable -> return AckOutcome.RETRY
+            else -> Unit
+        }
+        val token = credentialStore.readCredentials().getOrNull()?.caretakerToken ?: return AckOutcome.REFUSED
+        return try {
+            val api = apiProvider()
+            var resp = api.acknowledge("Bearer $token", incidentId)
+            if (resp.code() == 401) {
+                val recovered = proactiveRefreshIfNeeded(
+                    CredentialScope.CARETAKER,
+                    force = true,
+                    rejectedAccessToken = token,
+                )
+                if (recovered !is RefreshOutcome.Success) return AckOutcome.RETRY
+                resp = api.acknowledge("Bearer ${recovered.token}", incidentId)
+            }
+            when {
+                resp.isSuccessful -> AckOutcome.DONE
+                resp.code() >= 500 || resp.code() == 429 -> AckOutcome.RETRY
+                else -> AckOutcome.REFUSED
+            }
+        } catch (_: IOException) {
+            AckOutcome.RETRY
+        } catch (_: IllegalArgumentException) {
+            AckOutcome.REFUSED
         }
     }
 

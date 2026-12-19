@@ -741,6 +741,12 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /incidents/{incidentId}
             Method: GET
+        Acknowledge:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /incidents/{incidentId}/acknowledge
+            Method: POST
         SyncChanges:
           Type: HttpApi
           Properties:

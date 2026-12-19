@@ -12,7 +12,9 @@ import com.dekhbhaal.app.caretaker.PushTokenSource
 import com.dekhbhaal.app.core.ApiErrorMapper
 import com.dekhbhaal.app.core.AppLanguage
 import com.dekhbhaal.app.core.ConnectivitySource
+import com.dekhbhaal.app.data.db.CaretakerIncidentEntity
 import com.dekhbhaal.app.data.prefs.CaretakerMembership
+import kotlinx.coroutines.flow.Flow
 import com.dekhbhaal.app.data.prefs.SettingsStore
 import com.dekhbhaal.app.data.remote.ApiEndpointPolicy
 import com.dekhbhaal.app.data.remote.JoinOutcome
@@ -39,6 +41,7 @@ data class CaretakerUiState(
     @param:StringRes val joinErrorRes: Int? = null,
     val isSendingTest: Boolean = false,
     @param:StringRes val testResultRes: Int? = null,
+    val openAlerts: List<CaretakerIncidentEntity> = emptyList(),
 )
 
 class CaretakerViewModel(
@@ -47,12 +50,15 @@ class CaretakerViewModel(
     private val channels: AlertChannels,
     connectivity: ConnectivitySource,
     private val pushToken: PushTokenSource,
+    openAlerts: Flow<List<CaretakerIncidentEntity>>,
+    private val onAcknowledge: suspend (String) -> Unit,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(CaretakerUiState())
 
-    val uiState = combine(local, settingsStore.settings, connectivity.isOnline) { state, settings, online ->
+    val uiState = combine(local, settingsStore.settings, connectivity.isOnline, openAlerts) { state, settings, online, alerts ->
         state.copy(
+            openAlerts = alerts,
             membership = settings.caretaker,
             preferences = settings.alertPreferences,
             needsRejoin = settings.caretakerReauthReason != null,
@@ -85,6 +91,10 @@ class CaretakerViewModel(
             settingsStore.setAlertPreferences(preferences)
             refresh()
         }
+    }
+
+    fun acknowledge(incidentId: String) {
+        viewModelScope.launch { onAcknowledge(incidentId) }
     }
 
     fun sendTestAlert() {
@@ -144,9 +154,11 @@ class CaretakerViewModel(
         private val channels: AlertChannels,
         private val connectivity: ConnectivitySource,
         private val pushToken: PushTokenSource,
+        private val openAlerts: Flow<List<CaretakerIncidentEntity>>,
+        private val onAcknowledge: suspend (String) -> Unit,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            CaretakerViewModel(settingsStore, gateway, channels, connectivity, pushToken) as T
+            CaretakerViewModel(settingsStore, gateway, channels, connectivity, pushToken, openAlerts, onAcknowledge) as T
     }
 }

@@ -118,7 +118,7 @@ export async function runStep(incidentId: string, stepIndex: number, deps: Alert
   return accepted > 0 ? 'sent' : 'failed';
 }
 
-async function getIncident(incidentId: string, deps: AlertDeps): Promise<Incident | undefined> {
+export async function getIncident(incidentId: string, deps: AlertDeps): Promise<Incident | undefined> {
   const res = await deps.doc.send(
     new GetCommand({ TableName: deps.config.incidentsTable, Key: { incidentId }, ConsistentRead: true }),
   );
@@ -126,7 +126,7 @@ async function getIncident(incidentId: string, deps: AlertDeps): Promise<Inciden
 }
 
 /** Writes the incident and a ShedChanges row in one transaction, under the shed's sequence number. */
-async function writeIncident(
+export async function writeIncident(
   deps: AlertDeps,
   incident: Incident,
   changed: Record<string, unknown>,
@@ -185,7 +185,7 @@ async function writeIncident(
 }
 
 /** Only a failed shed sequence check is worth another try; a failed incident condition is final. */
-const sequenceRetry = {
+export const sequenceRetry = {
   isRetryableCancel: (reasons: Array<{ Code?: string }>) =>
     reasons[0]?.Code === 'ConditionalCheckFailed' && reasons[1]?.Code !== 'ConditionalCheckFailed',
 };
@@ -364,5 +364,21 @@ export async function sendTestAlerts(testId: string, deps: AlertDeps): Promise<v
       occurredAt: String(attempt.createdAt),
     });
     await finishAttempt(deps, testId, attempt.attemptId as string, result);
+  }
+}
+
+/** Tells every phone that was alerted to stop ringing. Sync stays the source of truth if this is lost. */
+export async function sendIncidentUpdate(incidentId: string, deps: AlertDeps): Promise<void> {
+  const res = await deps.doc.send(
+    new QueryCommand({
+      TableName: deps.config.notificationAttemptsTable,
+      KeyConditionExpression: 'incidentId = :i',
+      ExpressionAttributeValues: { ':i': incidentId },
+      ConsistentRead: true,
+    }),
+  );
+  const deviceIds = new Set((res.Items ?? []).map((a) => a.deviceId as string | undefined).filter(Boolean));
+  for (const deviceId of deviceIds) {
+    await sendToDevice(deps, deviceId, { type: 'INCIDENT_UPDATE', incidentId });
   }
 }

@@ -1,5 +1,6 @@
 package com.dekhbhaal.app.caretaker
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -37,12 +38,24 @@ class NotificationAlertPoster(context: Context, private val channels: AlertChann
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setContentIntent(open)
             .setAutoCancel(true)
+            .addAction(
+                0,
+                appContext.getString(if (push.isTest) R.string.alert_stop_action else R.string.alert_ack_action),
+                AlertActionReceiver.intent(appContext, push.incidentId, push.isTest),
+            )
             .build()
+        // Repeats the sound until the caretaker answers, opens or dismisses it.
+        notification.flags = notification.flags or Notification.FLAG_INSISTENT
         appContext.getSystemService(NotificationManager::class.java)
             .notify(push.incidentId, ALERT_NOTIFICATION_ID, notification)
     }
 
-    private companion object {
-        const val ALERT_NOTIFICATION_ID = 2001
+    companion object {
+        private const val ALERT_ID = 2001
+
+        fun cancel(context: Context, incidentId: String) =
+            context.getSystemService(NotificationManager::class.java).cancel(incidentId, ALERT_ID)
+
+        private const val ALERT_NOTIFICATION_ID = ALERT_ID
     }
 }

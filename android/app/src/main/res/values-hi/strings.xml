@@ -201,4 +201,8 @@
     <string name="alert_test_text">यह केवल परीक्षण है, %1$s बजे भेजा गया।</string>
     <string name="alert_test_action">परीक्षण अलर्ट भेजें</string>
     <string name="alert_test_failed">परीक्षण का अनुरोध नहीं हो सका। कनेक्शन जाँचकर फिर से कोशिश करें।</string>
+    <string name="alert_ack_action">मैंने देख लिया</string>
+    <string name="alert_stop_action">बंद करें</string>
+    <string name="alert_open_title">बिजली रुकने की आशंका</string>
+    <string name="alert_open_message">%1$s, %2$s बजे। अलार्म और बैकअप सूचनाएँ रोकने के लिए “मैंने देख लिया” दबाएँ।</string>
 </resources>

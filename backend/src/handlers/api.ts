@@ -17,6 +17,7 @@ import { handleGetIncident, handleListIncidents, handleSyncChanges } from '../ro
 import { handleCaretakerJoin, handleCreatePairingCode } from '../routes/pairing';
 import { handleSetupShed } from '../routes/setup';
 import { handleTestAlert } from '../routes/testAlert';
+import { handleAcknowledge } from '../routes/acknowledge';
 import { authenticateBearer } from './authorizer';
 
 export interface ApiDeps {
@@ -143,6 +144,14 @@ export async function routeApiEvent(
     const syncMatch = path.match(/^\/sheds\/([^/]+)\/sync$/);
     if (method === 'GET' && syncMatch) {
       return await handleSyncChanges(event, decodeURIComponent(syncMatch[1]), auth, requestId, deps);
+    }
+
+    const acknowledgeMatch = path.match(/^\/incidents\/([^/]+)\/acknowledge$/);
+    if (method === 'POST' && acknowledgeMatch) {
+      return await handleAcknowledge(decodeURIComponent(acknowledgeMatch[1]), auth, requestId, {
+        ...deps,
+        alerts: deps.alerts ?? new LambdaAlertInvoker(),
+      });
     }
 
     const getIncidentMatch = path.match(/^\/incidents\/([^/]+)$/);

@@ -3,7 +3,7 @@ import { GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AlertTickPayload } from '../src/lib/alertClients';
 import { FcmSender, type PushResult } from '../src/lib/push';
-import { runStep, sendTestAlerts, type AlertDeps } from '../src/lib/runStep';
+import { runStep, sendIncidentUpdate, sendTestAlerts, type AlertDeps } from '../src/lib/runStep';
 import { createTestEnv, type TestEnv } from './helpers/ddbTestEnv';
 import { routeApiEvent } from '../src/handlers/api';
 
@@ -175,6 +175,43 @@ describe('alert delivery', () => {
     await sendTestAlerts(payload.testId, deps());
     await sendTestAlerts(payload.testId, deps());
     expect(sent.map((s) => s.data.attemptType)).toEqual(['TEST', 'TEST']);
+  });
+
+  it('lets the first caretaker to acknowledge stop the escalation', async () => {
+    result = { ok: true, messageId: 'm-4' };
+    await openIncident('inc-ack');
+    await runStep('inc-ack', 0, deps());
+
+    const invoked: AlertTickPayload[] = [];
+    const ack = async (token: string) => {
+      const res = await routeApiEvent(
+        {
+          rawPath: '/v1/incidents/inc-ack/acknowledge',
+          headers: auth(token),
+          requestContext: { requestId: 'r', http: { method: 'POST', sourceIp: '127.0.0.1' } },
+        } as never,
+        {
+          doc: env.doc,
+          config: env.config,
+          logger: env.logger,
+          nowMs: () => env.nowMs,
+          alerts: { invoke: async (p) => void invoked.push(p) },
+        },
+      );
+      return { status: res.statusCode, body: JSON.parse(res.body!) };
+    };
+    const carer = await join('PRIMARY', 'token-ack');
+
+    expect((await ack(shed.deviceToken)).status).toBe(403);
+    expect((await ack(carer.deviceToken)).body).toMatchObject({ state: 'ACKNOWLEDGED', effective: true });
+    expect((await ack(carer.deviceToken)).body).toMatchObject({ effective: false });
+    expect(invoked).toEqual([{ kind: 'update', incidentId: 'inc-ack' }]);
+
+    sent.length = 0;
+    expect(await runStep('inc-ack', 1, deps())).toBe('skipped');
+    expect(sent).toHaveLength(0);
+    await sendIncidentUpdate('inc-ack', deps());
+    expect(sent.map((s) => s.data.type)).toEqual(['INCIDENT_UPDATE']);
   });
 
   it('signs an FCM request and marks an unregistered token', async () => {
