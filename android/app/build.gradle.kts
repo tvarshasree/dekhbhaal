@@ -11,13 +11,13 @@ if (file("google-services.json").exists()) {
     apply(plugin = libs.plugins.google.services.get().pluginId)
 }
 
-val prodApiBaseUrl = "https://api.dekhbhaal.example/v1/"
+val prodApiBaseUrl = "https://cwj0di7wrh.execute-api.ap-southeast-2.amazonaws.com/v1/"
 require(prodApiBaseUrl.startsWith("https://")) { "Production API_BASE_URL must use HTTPS." }
 
 val debugApiBaseUrlProp = (project.findProperty("dekhbhaal.debugApiBaseUrl") as String?)
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: "https://10.0.2.2:8443/v1/"
+    ?: "https://cwj0di7wrh.execute-api.ap-southeast-2.amazonaws.com/v1/"
 require(debugApiBaseUrlProp.startsWith("https://")) {
     "Debug API_BASE_URL must use HTTPS (local/staging HTTPS only)."
 }
