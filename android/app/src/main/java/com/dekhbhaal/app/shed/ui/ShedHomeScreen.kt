@@ -92,7 +92,12 @@ fun ShedHomeScreen(
     val hero = resolveShedHero(uiState)
     val afterSetup = stringResource(R.string.status_value_after_setup)
 
-    ScreenScaffold(title = stringResource(R.string.home_shed_title), headerIcon = DekhBhaalIcons.Shed) {
+    ScreenScaffold(
+        title = stringResource(R.string.home_shed_title),
+        headerIcon = DekhBhaalIcons.Shed,
+        onTitleClick = onChangeRole,
+        titleClickLabel = stringResource(R.string.action_change_role),
+    ) {
         StatusHeroCard(
             title = stringResource(hero.titleRes),
             message = stringResource(hero.messageRes),
