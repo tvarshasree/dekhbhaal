@@ -201,6 +201,6 @@
     <string name="alert_test_title">परीक्षण अलर्ट: %1$s</string>
     <string name="alert_test_text">यह केवल परीक्षण है, %1$s बजे भेजा गया।</string>
     <string name="alert_test_action">परीक्षण अलर्ट भेजें</string>
-    <string name="alert_test_requested">सर्वर ने अनुरोध स्वीकार कर लिया। यह संस्करण अभी पुश अलर्ट नहीं पा सकता, इसलिए इस फ़ोन पर कुछ नहीं आएगा।</string>
+    <string name="alert_test_requested">जाँच सूचना का अनुरोध भेजा गया। पहुँचने में एक मिनट तक लग सकता है।</string>
     <string name="alert_test_failed">परीक्षण का अनुरोध नहीं हो सका। कनेक्शन जाँचकर फिर से कोशिश करें।</string>
 </resources>

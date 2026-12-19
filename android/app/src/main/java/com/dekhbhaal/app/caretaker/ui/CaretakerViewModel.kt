@@ -8,6 +8,7 @@ import com.dekhbhaal.app.BuildConfig
 import com.dekhbhaal.app.R
 import com.dekhbhaal.app.caretaker.AlertChannels
 import com.dekhbhaal.app.caretaker.AlertPreferences
+import com.dekhbhaal.app.caretaker.PushTokenSource
 import com.dekhbhaal.app.core.ApiErrorMapper
 import com.dekhbhaal.app.core.AppLanguage
 import com.dekhbhaal.app.core.ConnectivitySource
@@ -45,6 +46,7 @@ class CaretakerViewModel(
     private val gateway: ShedApiGateway,
     private val channels: AlertChannels,
     connectivity: ConnectivitySource,
+    private val pushToken: PushTokenSource,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(CaretakerUiState())
@@ -74,6 +76,7 @@ class CaretakerViewModel(
             val enabled = channels.alertsEnabled(settings.alertPreferences)
             local.update { it.copy(alertsEnabled = enabled) }
             gateway.syncCaretakerPreferences(settings.alertPreferences, enabled)
+            pushToken.token()?.let { gateway.registerPushToken(it) }
         }
     }
 
@@ -140,9 +143,10 @@ class CaretakerViewModel(
         private val gateway: ShedApiGateway,
         private val channels: AlertChannels,
         private val connectivity: ConnectivitySource,
+        private val pushToken: PushTokenSource,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            CaretakerViewModel(settingsStore, gateway, channels, connectivity) as T
+            CaretakerViewModel(settingsStore, gateway, channels, connectivity, pushToken) as T
     }
 }

@@ -33,6 +33,12 @@ interface DekhBhaalApi {
     @POST("caretakers/join")
     suspend fun joinShed(@Body request: CaretakerJoinRequest): Response<CaretakerJoinResponse>
 
+    @POST("devices/register-token")
+    suspend fun registerPushToken(
+        @Header("Authorization") authorization: String,
+        @Body request: RegisterTokenRequest,
+    ): Response<Unit>
+
     @PATCH("caretakers/{caretakerId}/preferences")
     suspend fun updateCaretakerPreferences(
         @Header("Authorization") authorization: String,

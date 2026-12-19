@@ -206,6 +206,6 @@
     <string name="alert_test_title">Test alert: %1$s</string>
     <string name="alert_test_text">This is only a test, sent at %1$s.</string>
     <string name="alert_test_action">Send test alert</string>
-    <string name="alert_test_requested">The server accepted the request. This version cannot receive push alerts yet, so nothing will arrive on this phone.</string>
+    <string name="alert_test_requested">Test alert requested. It can take a minute to arrive.</string>
     <string name="alert_test_failed">The test could not be requested. Check your connection and try again.</string>
 </resources>

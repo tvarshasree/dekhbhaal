@@ -55,7 +55,7 @@ fun interface AlertPoster {
     fun post(push: AlertPush, preferences: AlertPreferences)
 }
 
-/** The entry point for a received data push. The Firebase receiver will call this once configured. */
+/** The entry point for a received data push. Called by [AlertMessagingService]. */
 class AlertPushHandler(
     private val database: DekhBhaalDatabase,
     private val role: suspend () -> PhoneRole?,
