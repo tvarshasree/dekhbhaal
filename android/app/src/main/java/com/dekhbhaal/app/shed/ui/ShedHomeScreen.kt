@@ -140,18 +140,18 @@ fun ShedHomeScreen(
         } else {
             // Prioritize cloud registration and OS readiness before local monitoring when not yet registered.
             CloudStatusCardsSection(uiState = uiState, onOpenSetup = onOpenSetup)
+            MonitoringControlsSection(
+                uiState = uiState,
+                hero = hero,
+                onStartMonitoring = onStartMonitoring,
+                onRequestStopMonitoring = { confirmStop = true },
+            )
             PermissionAndBatteryCardsSection(
                 uiState = uiState,
                 onRequestNotificationPermission = requestNotifPermission,
                 onOpenNotificationSettings = openNotifSettings,
                 onRequestBatteryExemption = requestBattery,
                 onSkipBatteryOptimization = onSkipBatteryOptimization,
-            )
-            MonitoringControlsSection(
-                uiState = uiState,
-                hero = hero,
-                onStartMonitoring = onStartMonitoring,
-                onRequestStopMonitoring = { confirmStop = true },
             )
         }
 
