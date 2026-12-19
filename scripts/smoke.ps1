@@ -5,16 +5,16 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$StackName,
 
-    [string]$Region = "ap-south-1",
+    [string]$Region = "ap-southeast-2",
 
     [string]$ApiBaseUrl
 )
 
 $ErrorActionPreference = "Stop"
 
-# Safety guards: prevent accidental non-ap-south-1 or production execution.
-if ($Region -ne "ap-south-1") {
-    throw "Refusing smoke run outside ap-south-1 (got '$Region')."
+# Safety guards: prevent accidental non-ap-southeast-2 or production execution.
+if ($Region -ne "ap-southeast-2") {
+    throw "Refusing smoke run outside ap-southeast-2 (got '$Region')."
 }
 if ($StackName -match "(?i)prod") {
     throw "Refusing smoke run against production stack '$StackName'."

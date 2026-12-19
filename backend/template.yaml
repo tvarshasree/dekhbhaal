@@ -645,6 +645,9 @@ Resources:
         Target: es2022
         Format: esm
         OutExtension: [.js=.mjs]
+        # Bundled CommonJS dependencies call require(), which ES modules do not provide.
+        Banner:
+          - js=import { createRequire as bundleRequire } from 'node:module'; const require = bundleRequire(import.meta.url);
         EntryPoints: [src/handlers/authorizer.ts]
 
   ApiFunction:
@@ -751,6 +754,9 @@ Resources:
         Target: es2022
         Format: esm
         OutExtension: [.js=.mjs]
+        # Bundled CommonJS dependencies call require(), which ES modules do not provide.
+        Banner:
+          - js=import { createRequire as bundleRequire } from 'node:module'; const require = bundleRequire(import.meta.url);
         EntryPoints: [src/handlers/api.ts]
 
   NotifierFunction:
@@ -795,6 +801,9 @@ Resources:
         Target: es2022
         Format: esm
         OutExtension: [.js=.mjs]
+        # Bundled CommonJS dependencies call require(), which ES modules do not provide.
+        Banner:
+          - js=import { createRequire as bundleRequire } from 'node:module'; const require = bundleRequire(import.meta.url);
         EntryPoints: [src/handlers/notifier.ts]
 
   AlertTickFunction:
@@ -820,6 +829,9 @@ Resources:
         Target: es2022
         Format: esm
         OutExtension: [.js=.mjs]
+        # Bundled CommonJS dependencies call require(), which ES modules do not provide.
+        Banner:
+          - js=import { createRequire as bundleRequire } from 'node:module'; const require = bundleRequire(import.meta.url);
         EntryPoints: [src/handlers/alertTick.ts]
 
 Outputs:
