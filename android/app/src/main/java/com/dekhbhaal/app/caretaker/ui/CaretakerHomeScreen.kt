@@ -53,7 +53,12 @@ fun CaretakerHomeScreen(
         onPauseOrDispose { }
     }
     val membership = uiState.membership
-    ScreenScaffold(title = stringResource(R.string.home_caretaker_title), headerIcon = DekhBhaalIcons.Bell) {
+    ScreenScaffold(
+        title = stringResource(R.string.home_caretaker_title),
+        headerIcon = DekhBhaalIcons.Bell,
+        onTitleClick = onChangeRole,
+        titleClickLabel = stringResource(R.string.action_change_role),
+    ) {
         if (membership == null) {
             StatusHeroCard(
                 title = stringResource(R.string.home_caretaker_not_joined_title),

@@ -91,132 +91,67 @@ fun ShedHomeScreen(
 
     val hero = resolveShedHero(uiState)
     val afterSetup = stringResource(R.string.status_value_after_setup)
-
-    ScreenScaffold(title = stringResource(R.string.home_shed_title), headerIcon = DekhBhaalIcons.Shed) {
-        StatusHeroCard(
-            title = stringResource(hero.titleRes),
-            message = stringResource(hero.messageRes),
-            tone = hero.tone,
-            icon = hero.icon,
+    val requestNotifPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            launchSafely(context, SystemDeviceState.appNotificationSettingsIntent(context), settingsLauncher::launch)
+        }
+    }
+    val openNotifSettings: () -> Unit = {
+        val opened = launchSafely(
+            context,
+            SystemDeviceState.appNotificationSettingsIntent(context),
+            settingsLauncher::launch,
         )
-
-        when {
-            uiState.isMonitoringActive -> {
-                SecondaryButton(
-                    text = stringResource(R.string.action_stop_monitoring),
-                    onClick = { confirmStop = true },
-                )
-            }
-            uiState.monitoringStatus == MonitoringStatus.START_REQUESTED -> Unit
-            else -> {
-                val labelRes = if (uiState.monitoringStatus == MonitoringStatus.START_FAILED) {
-                    R.string.action_retry_monitoring
-                } else {
-                    R.string.action_start_monitoring
-                }
-                BigButton(
-                    text = stringResource(labelRes),
-                    onClick = onStartMonitoring,
-                )
-            }
+        if (!opened) {
+            launchSafely(context, SystemDeviceState.appDetailsSettingsIntent(context), settingsLauncher::launch)
         }
+    }
+    val requestBattery: () -> Unit = {
+        requestBatteryExemption(
+            context = context,
+            launch = settingsLauncher::launch,
+            onUnavailable = onBatteryRequestUnavailable,
+        )
+    }
 
-        if (!uiState.isOnline) {
-            NoteCard(
-                title = stringResource(R.string.shed_offline_banner_title),
-                message = stringResource(
-                    if (uiState.isShedRegistered) {
-                        R.string.shed_offline_banner_message
-                    } else {
-                        R.string.shed_offline_banner_unregistered_message
-                    },
-                ),
-                icon = DekhBhaalIcons.Wifi,
+    ScreenScaffold(
+        title = stringResource(R.string.home_shed_title),
+        headerIcon = DekhBhaalIcons.Shed,
+        onTitleClick = onChangeRole,
+        titleClickLabel = stringResource(R.string.action_change_role),
+    ) {
+        if (uiState.isShedRegistered) {
+            MonitoringControlsSection(
+                uiState = uiState,
+                hero = hero,
+                onStartMonitoring = onStartMonitoring,
+                onRequestStopMonitoring = { confirmStop = true },
             )
-        }
-
-        val cloudAccessProblem = uiState.credentialStorageDegraded || uiState.reauthReason != null
-        if (cloudAccessProblem && uiState.isShedRegistered) {
-            // No action: setup would create a second shed, and there is no restore route yet.
-            NoteCard(
-                title = stringResource(R.string.shed_reauth_title),
-                message = stringResource(R.string.shed_reauth_message),
-                icon = DekhBhaalIcons.Attention,
+            CloudStatusCardsSection(uiState = uiState, onOpenSetup = onOpenSetup)
+            PermissionAndBatteryCardsSection(
+                uiState = uiState,
+                onRequestNotificationPermission = requestNotifPermission,
+                onOpenNotificationSettings = openNotifSettings,
+                onRequestBatteryExemption = requestBattery,
+                onSkipBatteryOptimization = onSkipBatteryOptimization,
             )
-        } else if (cloudAccessProblem) {
-            val message = if (uiState.credentialStorageDegraded) {
-                stringResource(R.string.shed_keystore_degraded_message)
-            } else {
-                stringResource(R.string.shed_setup_intro)
-            }
-            ActionCard(
-                title = stringResource(R.string.shed_reauth_title),
-                message = message,
-                tone = StatusTone.ALERT,
-                icon = DekhBhaalIcons.Attention,
-                primaryLabel = stringResource(R.string.action_reauth_shed),
-                onPrimaryClick = onOpenSetup,
+        } else {
+            // Prioritize cloud registration and OS readiness before local monitoring when not yet registered.
+            CloudStatusCardsSection(uiState = uiState, onOpenSetup = onOpenSetup)
+            MonitoringControlsSection(
+                uiState = uiState,
+                hero = hero,
+                onStartMonitoring = onStartMonitoring,
+                onRequestStopMonitoring = { confirmStop = true },
             )
-        } else if (!uiState.isShedRegistered) {
-            ActionCard(
-                title = stringResource(R.string.shed_setup_title),
-                message = stringResource(R.string.shed_setup_intro),
-                tone = StatusTone.NEUTRAL,
-                icon = DekhBhaalIcons.Sync,
-                primaryLabel = stringResource(R.string.action_setup_shed),
-                onPrimaryClick = onOpenSetup,
-            )
-        }
-
-        if (!uiState.notificationsEnabled) {
-            ActionCard(
-                title = stringResource(R.string.shed_notif_off_title),
-                message = stringResource(R.string.shed_notif_off_message),
-                tone = StatusTone.WARNING,
-                icon = DekhBhaalIcons.Attention,
-                primaryLabel = stringResource(R.string.action_allow_notifications),
-                onPrimaryClick = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        launchSafely(context, SystemDeviceState.appNotificationSettingsIntent(context), settingsLauncher::launch)
-                    }
-                },
-                secondaryLabel = stringResource(R.string.action_open_notification_settings),
-                onSecondaryClick = {
-                    val opened = launchSafely(
-                        context,
-                        SystemDeviceState.appNotificationSettingsIntent(context),
-                        settingsLauncher::launch,
-                    )
-                    if (!opened) {
-                        launchSafely(context, SystemDeviceState.appDetailsSettingsIntent(context), settingsLauncher::launch)
-                    }
-                },
-            )
-        }
-
-        if (!uiState.batteryOptimizationExempt && !uiState.batteryPromptSkipped) {
-            val promptMsg = if (uiState.batteryRequestUnavailable) {
-                stringResource(R.string.shed_battery_request_unavailable)
-            } else {
-                stringResource(R.string.shed_battery_prompt_message)
-            }
-            ActionCard(
-                title = stringResource(R.string.shed_battery_prompt_title),
-                message = promptMsg,
-                tone = StatusTone.NEUTRAL,
-                icon = DekhBhaalIcons.Battery,
-                primaryLabel = stringResource(R.string.action_allow_battery_unrestricted),
-                onPrimaryClick = {
-                    requestBatteryExemption(
-                        context = context,
-                        launch = settingsLauncher::launch,
-                        onUnavailable = onBatteryRequestUnavailable,
-                    )
-                },
-                secondaryLabel = stringResource(R.string.action_skip),
-                onSecondaryClick = onSkipBatteryOptimization,
+            PermissionAndBatteryCardsSection(
+                uiState = uiState,
+                onRequestNotificationPermission = requestNotifPermission,
+                onOpenNotificationSettings = openNotifSettings,
+                onRequestBatteryExemption = requestBattery,
+                onSkipBatteryOptimization = onSkipBatteryOptimization,
             )
         }
 
@@ -311,6 +246,145 @@ private data class ShedHeroSpec(
     val tone: StatusTone,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
 )
+
+@Composable
+private fun MonitoringControlsSection(
+    uiState: ShedHomeUiState,
+    hero: ShedHeroSpec,
+    onStartMonitoring: () -> Unit,
+    onRequestStopMonitoring: () -> Unit,
+) {
+    StatusHeroCard(
+        title = stringResource(hero.titleRes),
+        message = stringResource(hero.messageRes),
+        tone = hero.tone,
+        icon = hero.icon,
+    )
+
+    when {
+        uiState.isMonitoringActive -> {
+            SecondaryButton(
+                text = stringResource(R.string.action_stop_monitoring),
+                onClick = onRequestStopMonitoring,
+            )
+        }
+        uiState.monitoringStatus == MonitoringStatus.START_REQUESTED -> Unit
+        else -> {
+            val labelRes = if (uiState.monitoringStatus == MonitoringStatus.START_FAILED) {
+                R.string.action_retry_monitoring
+            } else {
+                R.string.action_start_monitoring
+            }
+            BigButton(
+                text = stringResource(labelRes),
+                onClick = onStartMonitoring,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloudStatusCardsSection(
+    uiState: ShedHomeUiState,
+    onOpenSetup: () -> Unit,
+) {
+    val cloudAccessProblem = uiState.credentialStorageDegraded || uiState.reauthReason != null
+    val offlineBanner: @Composable () -> Unit = {
+        if (!uiState.isOnline) {
+            NoteCard(
+                title = stringResource(R.string.shed_offline_banner_title),
+                message = stringResource(
+                    if (uiState.isShedRegistered) {
+                        R.string.shed_offline_banner_message
+                    } else {
+                        R.string.shed_offline_banner_unregistered_message
+                    },
+                ),
+                icon = DekhBhaalIcons.Wifi,
+            )
+        }
+    }
+
+    if (uiState.isShedRegistered) {
+        offlineBanner()
+    }
+
+    if (cloudAccessProblem && uiState.isShedRegistered) {
+        // No action: setup would create a second shed, and there is no restore route yet.
+        NoteCard(
+            title = stringResource(R.string.shed_reauth_title),
+            message = stringResource(R.string.shed_reauth_message),
+            icon = DekhBhaalIcons.Attention,
+        )
+    } else if (cloudAccessProblem) {
+        val message = if (uiState.credentialStorageDegraded) {
+            stringResource(R.string.shed_keystore_degraded_message)
+        } else {
+            stringResource(R.string.shed_setup_intro)
+        }
+        ActionCard(
+            title = stringResource(R.string.shed_reauth_title),
+            message = message,
+            tone = StatusTone.ALERT,
+            icon = DekhBhaalIcons.Attention,
+            primaryLabel = stringResource(R.string.action_reauth_shed),
+            onPrimaryClick = onOpenSetup,
+        )
+    } else if (!uiState.isShedRegistered) {
+        ActionCard(
+            title = stringResource(R.string.shed_setup_title),
+            message = stringResource(R.string.shed_setup_intro),
+            tone = StatusTone.NEUTRAL,
+            icon = DekhBhaalIcons.Sync,
+            primaryLabel = stringResource(R.string.action_setup_shed),
+            onPrimaryClick = onOpenSetup,
+        )
+    }
+
+    if (!uiState.isShedRegistered) {
+        offlineBanner()
+    }
+}
+
+@Composable
+private fun PermissionAndBatteryCardsSection(
+    uiState: ShedHomeUiState,
+    onRequestNotificationPermission: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onRequestBatteryExemption: () -> Unit,
+    onSkipBatteryOptimization: () -> Unit,
+) {
+    if (!uiState.notificationsEnabled) {
+        ActionCard(
+            title = stringResource(R.string.shed_notif_off_title),
+            message = stringResource(R.string.shed_notif_off_message),
+            tone = StatusTone.WARNING,
+            icon = DekhBhaalIcons.Attention,
+            primaryLabel = stringResource(R.string.action_allow_notifications),
+            onPrimaryClick = onRequestNotificationPermission,
+            secondaryLabel = stringResource(R.string.action_open_notification_settings),
+            onSecondaryClick = onOpenNotificationSettings,
+        )
+    }
+
+    if (!uiState.batteryOptimizationExempt && !uiState.batteryPromptSkipped) {
+        val promptMsg = if (uiState.batteryRequestUnavailable) {
+            stringResource(R.string.shed_battery_request_unavailable)
+        } else {
+            stringResource(R.string.shed_battery_prompt_message)
+        }
+        ActionCard(
+            title = stringResource(R.string.shed_battery_prompt_title),
+            message = promptMsg,
+            tone = StatusTone.NEUTRAL,
+            icon = DekhBhaalIcons.Battery,
+            primaryLabel = stringResource(R.string.action_allow_battery_unrestricted),
+            onPrimaryClick = onRequestBatteryExemption,
+            secondaryLabel = stringResource(R.string.action_skip),
+            onSecondaryClick = onSkipBatteryOptimization,
+        )
+    }
+}
 
 private fun resolveShedHero(state: ShedHomeUiState): ShedHeroSpec = when {
     state.isMonitoringActive && state.unresumedIncidentId != null -> ShedHeroSpec(
