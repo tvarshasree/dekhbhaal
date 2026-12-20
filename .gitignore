@@ -8,13 +8,14 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+android/.kotlin/
 android/captures/
 android/.externalNativeBuild/
 android/.cxx/
 *.apk
 *.aab
 
-# Firebase client config (template is committed as google-services.json.example)
+# Firebase client config: download your own from the Firebase console
 android/app/google-services.json
 
 # Signing
@@ -27,12 +28,14 @@ backend/.aws-sam/
 backend/samconfig.toml
 backend/dist/
 backend/.dynamodb-local/
+backend/dynamodb-local-metadata.json
 
 # Secrets — never commit
 *.pem
 *service-account*.json
 .env
 .env.*
+!.env.example
 
 # OS
 .DS_Store
