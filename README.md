@@ -1,79 +1,46 @@
 # DekhBhaal
 
-Poultry shed monitoring and caretaker alerts. A phone left in the shed watches its charger; a possible power interruption is meant to alert the caretaker's phone. The shed phone never sounds an alarm.
+Poultry shed charging monitor and caretaker alerting app built with Kotlin, Jetpack Compose, Firebase Cloud Messaging, and AWS serverless services.
 
-**The app is not finished.** The backend is deployed and a caretaker phone receives push alerts, but caretakers cannot respond to them yet.
+## Overview
 
-## Status
+DekhBhaal (*"looking after"*) runs as one Android app in two roles (English and Hindi):
 
-| Part | What it covers | State |
-|---|---|---|
-| P0-1 to P0-3 | Language and role, charging detection, offline event storage, background monitoring | In `main` |
-| P0-4, P0-5 | Backend core, shed registration, sync, heartbeat | In `main`, deployed, smoke test passed |
-| P0-6, P0-7 | Caretaker join, alert settings, alert delivery logic, test alert | In `main`, deployed; caretaker join and test alert passed on a phone |
-| Push receiver | Receives alerts and registers the phone with the server | In `main`; test alert and simulated interruption received on a phone |
-| P0-8 to P0-10 | Responses, escalation, demo | Not started |
+- **Shed phone:** Stays in the shed on its wall charger, monitors charging in the background (5-second debounce), saves events offline in Room, and stays completely silent.
+- **Caretaker phone:** Joins with a one-time 6-digit pairing code, receives FCM push alerts, and plays a repeating alarm until **Acknowledge** is tapped.
 
-## Layout
+Because a loose cable, adapter fault, or switched socket looks the same as a grid outage, alerts always report a **possible power interruption**.
 
-| Path | Contents |
-|---|---|
-| `android/` | Kotlin app (Compose, Room), English and Hindi |
-| `backend/` | TypeScript Lambdas and the AWS SAM template |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md) and [AWS checklist](docs/AWS_PREDEPLOY_CHECKLIST.md) |
-| `scripts/smoke.ps1` | Smoke test against a deployed stack |
+## Stack
 
-## Build and test
+- **Android (`android/`):** Kotlin `2.2.20`, Jetpack Compose (Material 3), Room `2.7.2`, DataStore `1.1.7`, WorkManager `2.10.1`, Retrofit `2.11.0`, OkHttp `4.12.0`, Android Keystore, Firebase Cloud Messaging (`firebase-bom 34.4.0`).
+- **Backend (`backend/`):** TypeScript `5.7.3`, Node.js `22.x` (`arm64`), AWS SAM (`backend/template.yaml`) with Amazon API Gateway (HTTP API), 4 AWS Lambda functions (`AuthorizerFunction`, `ApiFunction`, `NotifierFunction`, `AlertTickFunction`), 12 Amazon DynamoDB tables + Incidents DynamoDB Stream, Amazon EventBridge Scheduler, AWS SSM Parameter Store (`SecureString` Firebase service-account key), 2 Amazon SQS DLQs, IAM roles, and CloudWatch Logs.
 
-Android (JDK 17 or later; built with 19). Push alerts need `android/app/google-services.json` from the Firebase project; without it the app builds but receives none:
+## Quick Start
 
-```
+### Configuration
+- Copy [`.env.example`](.env.example) if setting local environment overrides (never commit secrets).
+- Android Firebase config goes in `android/app/google-services.json` (git-ignored). Without it, debug builds compile but receive no FCM push notifications.
+- Backend deploy config goes in `backend/samconfig.toml` based on [`backend/samconfig.toml.example`](backend/samconfig.toml.example) (git-ignored).
+
+### Android Tests, Lint & Build
+```bash
 cd android
-./gradlew testDebugUnitTest assembleDebug lintDebug
-./gradlew connectedDebugAndroidTest   # needs a phone; removes the installed app and its data
+./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
+*(Use `.\gradlew.bat` on Windows PowerShell.)*
 
-Backend (tests need [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html) on port 8000):
-
-```
+### Backend Typecheck, Tests & SAM Validation
+Start DynamoDB Local on port `8000` (for example from `backend/.dynamodb-local/`), then run:
+```bash
 cd backend
 npm ci
 npm run typecheck
 npm test
-sam build
+sam validate --region ap-southeast-2
 ```
 
-A debug build can point at another HTTPS server with `-Pdekhbhaal.debugApiBaseUrl=https://…/v1/`.
-
-## Before the next implementation (P0-8)
-
-- [x] **Firebase project** `dekhbhaal`, with the Android app registered. `google-services.json` is git-ignored.
-- [x] **Backend deployed** to `ap-southeast-2` (Sydney), with the Firebase service-account key in SSM Parameter Store. `scripts/smoke.ps1` passes.
-- [ ] **Release server address**: replace the placeholder `prodApiBaseUrl` in `android/app/build.gradle.kts`.
-- [ ] **Remaining phone tests**: a real shed phone and caretaker phone together, alerts on a locked phone and under Do Not Disturb.
-- [ ] **Hindi review** by a native reader.
-- [ ] **Second phone** (OPPO) for caretaker tests.
-
-## Remaining work
-
-| Task | Needs |
-|---|---|
-| P0-8: Acknowledge, Going, Power back, Need help, Resolve, including offline | |
-| P0-9: escalation to backups, repeats, charging-resumed message | Deployed backend to verify |
-| P0-10: demo runbook and two full rehearsals (English and Hindi) | Two phones |
-| P1: retry and recovery of failed alerts, alarms | |
-| P1: caretaker dashboard, history, offline sync | |
-| P1: token revocation, user, preference and policy screens | |
-| P1: authorization matrix and platform compatibility passes | |
-| Restore cloud access for an already registered shed | API and security design approval |
-
-## Known issues
-
-- Sync stops if an early token refresh is permanently rejected while the current token is still valid.
-- The server's open-incident marker handling needs review.
-- A heartbeat that hits a transaction conflict returns 403.
-- Setup without an `Idempotency-Key` is not throttled.
-- A late interruption that completes a placeholder incident is not alerted.
-- A full resync after an expired cursor applies no data.
-- The pairing code expiry is shown as a raw timestamp.
-- SMS and email alerts are not available.
+### Deployed Smoke Check
+```powershell
+.\scripts\smoke.ps1 -Profile YOUR_PROFILE -StackName dekhbhaal-dev
+```
