@@ -9,7 +9,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-/** One row per received push attempt, so a duplicate delivery is ignored (ARCHITECTURE §6.1). */
+/** One row per received push attempt, so a duplicate delivery is ignored. */
 @Entity(tableName = "seen_attempts")
 data class SeenAttemptEntity(
     @PrimaryKey @ColumnInfo(name = "attempt_id") val attemptId: String,

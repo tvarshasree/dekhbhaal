@@ -4,7 +4,7 @@ import androidx.annotation.StringRes
 import com.dekhbhaal.app.R
 
 /**
- * Maps API error codes (docs/API_SPEC.md §2) to localized messages.
+ * Maps API error codes to localized messages.
  * The server's English `message` is never shown to users.
  */
 object ApiErrorMapper {

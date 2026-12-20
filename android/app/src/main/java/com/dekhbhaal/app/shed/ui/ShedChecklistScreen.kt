@@ -17,7 +17,7 @@ import com.dekhbhaal.app.ui.theme.DekhBhaalIcons
 import com.dekhbhaal.app.ui.theme.StatusTone
 
 /**
- * Physical & OS setup checklist for the Shed phone (brief §10, ARCHITECTURE §5.4 / §7 / R8).
+ * Physical & OS setup checklist for the Shed phone.
  */
 @Composable
 fun ShedChecklistScreen(

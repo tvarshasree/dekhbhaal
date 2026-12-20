@@ -6,7 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * Local shed incident (ARCHITECTURE §5.2). "Open" = charging not resumed and not resolved;
+ * Local shed incident. "Open" = charging not resumed and not resolved;
  * at most one is open at a time, enforced inside [ShedIncidentRepository]'s transaction.
  * Charging resuming never resolves an incident: only a caretaker (via the backend) does.
  */

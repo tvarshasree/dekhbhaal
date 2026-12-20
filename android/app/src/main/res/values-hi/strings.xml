@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hindi. Needs review by a native speaker before the demo (docs/ARCHITECTURE.md §14). -->
+<!-- Hindi. Not yet reviewed by a native speaker. -->
 <resources>
     <!-- Common actions -->
     <string name="action_continue">आगे बढ़ें</string>

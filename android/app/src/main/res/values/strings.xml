@@ -98,7 +98,7 @@
     <string name="status_label_last_sync">Last sync</string>
     <string name="status_value_after_setup">Starts after setup</string>
 
-    <!-- Status names (brief §9), used from P0-3 onward. Charging loss is never described as a confirmed power cut. -->
+    <!-- Status names. Charging loss is never described as a confirmed power cut. -->
     <string name="status_monitoring" tools:ignore="UnusedResources">Monitoring</string>
     <string name="status_charging_stopped" tools:ignore="UnusedResources">Charging stopped — possible power interruption</string>
     <string name="status_sync_pending" tools:ignore="UnusedResources">Sync pending</string>
@@ -108,7 +108,7 @@
     <string name="status_monitoring_unavailable">Monitoring unavailable</string>
     <string name="not_available_in_version" tools:ignore="UnusedResources">Not available in this version</string>
 
-    <!-- API error codes (docs/API_SPEC.md §2) -->
+    <!-- API error codes -->
     <string name="error_validation_failed">Some information is not valid. Please check it and try again.</string>
     <string name="error_unauthenticated">This phone is not connected to a shed. Please set it up again.</string>
     <string name="error_token_expired">This phone\'s access has expired. Please join the shed again.</string>

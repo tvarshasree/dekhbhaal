@@ -5,7 +5,7 @@ import java.util.UUID
 /** How the shed phone is (or was) plugged in. Stored by name, so never rename entries. */
 enum class PlugType { AC, USB, WIRELESS, DOCK, NONE, UNKNOWN }
 
-/** Event types written to the outbox. Names match API_SPEC §5 `type` values. */
+/** Event types written to the outbox. Names match the event `type` values the backend accepts. */
 enum class EventType { POSSIBLE_POWER_INTERRUPTION, CHARGING_RESUMED }
 
 /**
@@ -111,7 +111,7 @@ sealed interface MonitorPhase {
 }
 
 /**
- * Pure charging state machine (ARCHITECTURE §5.1). No Android, no I/O, no clock of its own:
+ * Pure charging state machine. No Android, no I/O, no clock of its own:
  * every input carries a [PowerReading], and every output is a [MonitorEffect].
  *
  * CHARGING → DISCONNECT_PENDING (debounce) → INTERRUPTED (incident opened) → CHARGING (resumed).

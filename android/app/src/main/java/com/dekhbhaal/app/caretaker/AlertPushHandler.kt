@@ -41,7 +41,7 @@ data class AlertPush(
 
 enum class AlertDecision { IGNORE, SILENT, ALERT }
 
-/** ARCHITECTURE §6.3, rules 1–4, in order. */
+/** Push handling rules 1–4, in order. */
 object AlertRules {
     fun decide(role: PhoneRole?, alreadySeen: Boolean, acknowledged: Boolean): AlertDecision = when {
         role != PhoneRole.CARETAKER -> AlertDecision.IGNORE

@@ -11,7 +11,7 @@ import com.dekhbhaal.app.MainActivity
 import com.dekhbhaal.app.R
 
 /**
- * Silent foreground-service notification for the Shed phone (ARCHITECTURE §2 I2, §5.4).
+ * Silent foreground-service notification for the Shed phone.
  * Lives outside `shed/` so ShedSilenceTest keeps forbidding notification/audio APIs in shed code.
  */
 object ShedStatusNotification {

@@ -514,7 +514,7 @@ class ShedApiGateway(
         }
     }
 
-    /** Not retried on a lost response: the code is single-use (API_SPEC §4.3). */
+    /** Not retried on a lost response: the code is single-use. */
     suspend fun joinShed(pairingCode: String, name: String, language: String, appVersion: String): JoinOutcome {
         // Checked before the single-use code is spent.
         credentialStore.readCredentials().getOrElse { return JoinOutcome.KeystoreUnavailable }

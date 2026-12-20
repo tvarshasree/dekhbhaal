@@ -36,7 +36,7 @@ class CoreTest {
         assertEquals(Routes.HOME, startRouteFor(AppSettings(language = AppLanguage.ENGLISH, role = PhoneRole.CARETAKER)))
     }
 
-    /** Every error code in docs/API_SPEC.md §2 must have its own localized message. */
+    /** Every API error code must have its own localized message. */
     @Test
     fun everyApiErrorCodeHasAMessage() {
         val specCodes = listOf(

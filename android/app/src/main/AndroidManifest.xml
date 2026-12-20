@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- P0-3 / P0-5 permissions: foreground monitoring, silent status notification, boot/update restart,
-         optional battery-optimization prompt, and HTTPS outbox sync/connectivity checks (docs/ARCHITECTURE.md §7).
+         optional battery-optimization prompt, and HTTPS outbox sync/connectivity checks.
          No sound/vibration permissions are declared here. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
