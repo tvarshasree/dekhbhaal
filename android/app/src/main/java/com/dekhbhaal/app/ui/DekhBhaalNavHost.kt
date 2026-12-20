@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,6 +77,7 @@ fun DekhBhaalNavHost(container: AppContainer) {
         factory = SetupViewModel.Factory(container.settingsStore, container.serviceController),
     )
 
+    val appScope = rememberCoroutineScope()
     NavHost(navController = navController, startDestination = startRoute) {
         composable(Routes.LANGUAGE) {
             LanguageScreen(
@@ -113,6 +116,14 @@ fun DekhBhaalNavHost(container: AppContainer) {
         composable(Routes.HOME) {
             val toLanguage = { navController.navigate(Routes.LANGUAGE) }
             val toRole = { navController.navigate(Routes.ROLE) }
+            val logOut: () -> Unit = {
+                appScope.launch {
+                    container.logOut()
+                    navController.navigate(Routes.ROLE) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                    }
+                }
+            }
             when (settingsState.value?.role) {
                 PhoneRole.CARETAKER -> {
                     val caretakerViewModel = caretakerViewModel(container)
@@ -125,6 +136,7 @@ fun DekhBhaalNavHost(container: AppContainer) {
                         onChangeLanguage = toLanguage,
                         onChangeRole = toRole,
                         onAcknowledge = caretakerViewModel::acknowledge,
+                        onLogOut = logOut,
                     )
                 }
                 else -> {
@@ -152,6 +164,7 @@ fun DekhBhaalNavHost(container: AppContainer) {
                         onSyncNow = shedViewModel::onSyncNowClicked,
                         onChangeLanguage = toLanguage,
                         onChangeRole = toRole,
+                        onLogOut = logOut,
                     )
                 }
             }
@@ -208,6 +221,7 @@ fun DekhBhaalNavHost(container: AppContainer) {
                 factory = PairingCodeViewModel.Factory(
                     settingsStore = container.settingsStore,
                     gateway = container.apiGateway,
+                    issuedCodes = container.pairingCodes,
                 ),
             )
             val uiState by pairingVm.uiState.collectAsStateWithLifecycle()

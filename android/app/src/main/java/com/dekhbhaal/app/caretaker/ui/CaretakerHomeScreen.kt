@@ -15,6 +15,7 @@ import com.dekhbhaal.app.ui.components.ActionCard
 import com.dekhbhaal.app.ui.theme.DekhBhaalIcons
 import com.dekhbhaal.app.ui.components.ScreenScaffold
 import com.dekhbhaal.app.ui.components.SectionHeader
+import com.dekhbhaal.app.ui.components.LogOutRow
 import com.dekhbhaal.app.ui.components.SettingsRow
 import com.dekhbhaal.app.ui.components.StatusHeroCard
 import com.dekhbhaal.app.ui.components.StatusRow
@@ -49,6 +50,7 @@ fun CaretakerHomeScreen(
     onChangeLanguage: () -> Unit,
     onChangeRole: () -> Unit,
     onAcknowledge: (String) -> Unit,
+    onLogOut: () -> Unit,
 ) {
     LifecycleResumeEffect(Unit) {
         onRefresh()
@@ -130,5 +132,8 @@ fun CaretakerHomeScreen(
         }
         SettingsRow(stringResource(R.string.action_change_language), DekhBhaalIcons.Language, onChangeLanguage)
         SettingsRow(stringResource(R.string.action_change_role), DekhBhaalIcons.Swap, onChangeRole)
+        if (membership != null) {
+            LogOutRow(stringResource(R.string.log_out_caretaker_message), onLogOut)
+        }
     }
 }

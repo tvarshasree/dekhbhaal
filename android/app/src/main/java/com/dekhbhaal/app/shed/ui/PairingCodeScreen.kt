@@ -32,17 +32,16 @@ fun PairingCodeScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (uiState.latestCode != null) {
-            val rankLabel = if (uiState.latestCode.rank == "PRIMARY") {
+        // Primary first, then backups in order.
+        uiState.codes.sortedBy { if (it.rank == "PRIMARY") 0 else it.backupOrder ?: 1 }.forEach { issued ->
+            val rankLabel = if (issued.rank == "PRIMARY") {
                 stringResource(R.string.pairing_rank_primary)
             } else {
-                stringResource(R.string.pairing_rank_backup, uiState.latestCode.backupOrder ?: 1)
+                stringResource(R.string.pairing_rank_backup, issued.backupOrder ?: 1)
             }
-            val codeTitle = stringResource(R.string.pairing_code_label) + ": " + uiState.latestCode.code
-            val codeMsg = rankLabel + " — " + stringResource(R.string.pairing_expires_at, uiState.latestCode.expiresAt)
             StatusHeroCard(
-                title = codeTitle,
-                message = codeMsg,
+                title = stringResource(R.string.pairing_code_label) + ": " + issued.code,
+                message = rankLabel + " — " + stringResource(R.string.pairing_expires_at, issued.expiresAt),
                 tone = StatusTone.GOOD,
                 icon = DekhBhaalIcons.Bell,
             )

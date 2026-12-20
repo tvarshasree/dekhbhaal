@@ -1,5 +1,8 @@
 package com.dekhbhaal.app.ui.components
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.animation.AnimatedContent
@@ -480,6 +483,25 @@ fun ActionCard(
 }
 
 /** Asks before an action that would leave the shed unwatched. */
+@Composable
+fun LogOutRow(message: String, onLogOut: () -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    SettingsRow(stringResource(R.string.action_log_out), DekhBhaalIcons.Swap, { confirming = true })
+    if (confirming) {
+        ConfirmDialog(
+            title = stringResource(R.string.log_out_title),
+            message = message,
+            confirmLabel = stringResource(R.string.action_log_out),
+            dismissLabel = stringResource(R.string.log_out_cancel),
+            onConfirm = {
+                confirming = false
+                onLogOut()
+            },
+            onDismiss = { confirming = false },
+        )
+    }
+}
+
 @Composable
 fun ConfirmDialog(
     title: String,

@@ -30,6 +30,7 @@ import com.dekhbhaal.app.ui.components.NoteCard
 import com.dekhbhaal.app.ui.components.ScreenScaffold
 import com.dekhbhaal.app.ui.components.SecondaryButton
 import com.dekhbhaal.app.ui.components.SectionHeader
+import com.dekhbhaal.app.ui.components.LogOutRow
 import com.dekhbhaal.app.ui.components.SettingsRow
 import com.dekhbhaal.app.ui.components.StatusHeroCard
 import com.dekhbhaal.app.ui.components.StatusRow
@@ -56,6 +57,7 @@ fun ShedHomeScreen(
     onSyncNow: () -> Unit = {},
     onChangeLanguage: () -> Unit,
     onChangeRole: () -> Unit,
+    onLogOut: () -> Unit,
 ) {
     val context = LocalContext.current
     LifecycleResumeEffect(Unit) {
@@ -237,6 +239,9 @@ fun ShedHomeScreen(
         SettingsRow(stringResource(R.string.action_open_checklist), DekhBhaalIcons.Checklist, onOpenChecklist)
         SettingsRow(stringResource(R.string.action_change_language), DekhBhaalIcons.Language, onChangeLanguage)
         SettingsRow(stringResource(R.string.action_change_role), DekhBhaalIcons.Swap, onChangeRole)
+        if (uiState.isShedRegistered) {
+            LogOutRow(stringResource(R.string.log_out_shed_message), onLogOut)
+        }
     }
 }
 

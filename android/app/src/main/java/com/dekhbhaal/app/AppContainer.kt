@@ -5,6 +5,13 @@ import com.dekhbhaal.app.caretaker.FirebasePushTokenSource
 import com.dekhbhaal.app.caretaker.PushTokenSource
 import com.dekhbhaal.app.caretaker.AlertPushHandler
 import com.dekhbhaal.app.caretaker.Acknowledger
+import com.dekhbhaal.app.caretaker.deletePushToken
+import com.dekhbhaal.app.core.StoredCredentials
+import android.app.NotificationManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.dekhbhaal.app.shed.ui.IssuedPairingCode
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.dekhbhaal.app.caretaker.AlertChannelManager
 import android.content.Context
 import com.dekhbhaal.app.core.AndroidConnectivityObserver
@@ -74,6 +81,8 @@ class AppContainer(context: Context) {
         database.caretakerAlertDao().observeUnanswered(System.currentTimeMillis() - OPEN_ALERT_WINDOW_MS)
     }
 
+    val pairingCodes = MutableStateFlow<List<IssuedPairingCode>>(emptyList())
+
     val pushTokenSource: PushTokenSource by lazy { FirebasePushTokenSource(appContext) }
 
     val alertPushHandler by lazy {
@@ -131,6 +140,21 @@ class AppContainer(context: Context) {
                 workScheduler.enqueueOpportunisticHeartbeat()
             },
         )
+    }
+
+    /**
+     * Removes this phone from its shed or caretaker role. The server has no leave route yet,
+     * so the record there remains.
+     */
+    suspend fun logOut() {
+        serviceController.stopMonitoring()
+        workScheduler.cancelAllShedWork()
+        deletePushToken(appContext)
+        appContext.getSystemService(NotificationManager::class.java).cancelAll()
+        credentialStore.saveCredentials(StoredCredentials())
+        withContext(Dispatchers.IO) { database.clearAllTables() }
+        pairingCodes.value = emptyList()
+        settingsStore.clearForLogOut()
     }
 
     private companion object {

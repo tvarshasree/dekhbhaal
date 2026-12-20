@@ -21,3 +21,8 @@ class FirebasePushTokenSource(private val context: Context) : PushTokenSource {
         }
     }
 }
+
+/** Drops this phone's push address, so alerts for the old shed can no longer arrive. */
+fun deletePushToken(context: Context) {
+    if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseMessaging.getInstance().deleteToken()
+}

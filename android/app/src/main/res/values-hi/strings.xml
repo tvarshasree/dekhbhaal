@@ -76,7 +76,7 @@
     <string name="checklist_notifications_title">5. सूचना ड्रॉअर में दिखना</string>
     <string name="checklist_notifications_on">सूचनाएँ चालू हैं। आप ड्रॉअर में बिना आवाज़ वाली निगरानी स्थिति देख सकते हैं।</string>
     <string name="checklist_notifications_off">सूचनाएँ बंद हैं। निगरानी फिर भी घटनाएँ सहेजती है, लेकिन ड्रॉअर में स्थिति नहीं दिखेगी।</string>
-    <string name="checklist_oem_title">6. Motorola / OPPO बैकग्राउंड सेटिंग्स</string>
+    <string name="checklist_oem_title">6. फ़ोन की बैकग्राउंड सेटिंग्स</string>
     <string name="checklist_oem_body">अगर आपके फ़ोन में Auto-start या बैकग्राउंड ऐप नियंत्रण है, तो DekhBhaal को बैकग्राउंड में चलने की अनुमति दें।</string>
 
     <!-- Caretaker home -->
@@ -205,4 +205,10 @@
     <string name="alert_stop_action">बंद करें</string>
     <string name="alert_open_title">बिजली रुकने की आशंका</string>
     <string name="alert_open_message">%1$s, %2$s बजे। अलार्म और बैकअप सूचनाएँ रोकने के लिए “मैंने देख लिया” दबाएँ।</string>
+    <string name="error_too_many_codes">आपके पास पहले से 3 बिना इस्तेमाल वाले कोड हैं। उनमें से किसी एक का इस्तेमाल करें, या 15 मिनट बाद फिर कोशिश करें।</string>
+    <string name="action_log_out">लॉग आउट</string>
+    <string name="log_out_title">इस शेड से लॉग आउट करें?</string>
+    <string name="log_out_cancel">रद्द करें</string>
+    <string name="log_out_shed_message">यह फ़ोन निगरानी बंद कर देगा और इस शेड से दोबारा नहीं जुड़ सकेगा। जब तक आप नया शेड नहीं बनाते और देखभाल करने वाले नए कोड से नहीं जुड़ते, उन्हें कोई सूचना नहीं मिलेगी। जो घटनाएँ अभी भेजी नहीं गई हैं, वे मिट जाएँगी।</string>
+    <string name="log_out_caretaker_message">इस फ़ोन पर इस शेड की सूचनाएँ आना बंद हो जाएँगी। दोबारा पाने के लिए नया पेयरिंग कोड चाहिए। शेड के मालिक को बता दें।</string>
 </resources>

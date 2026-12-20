@@ -81,7 +81,7 @@
     <string name="checklist_notifications_title">5. Notification drawer visibility</string>
     <string name="checklist_notifications_on">Notifications are allowed. You can see the silent monitoring status in the drawer.</string>
     <string name="checklist_notifications_off">Notifications are off. Monitoring still records events locally, but you will not see it in the notification drawer.</string>
-    <string name="checklist_oem_title">6. Motorola / OPPO background settings</string>
+    <string name="checklist_oem_title">6. Phone background settings</string>
     <string name="checklist_oem_body">If your phone has an Auto-start or Background app management setting, allow DekhBhaal to run in the background.</string>
 
     <!-- Caretaker home -->
@@ -210,4 +210,10 @@
     <string name="alert_stop_action">Stop</string>
     <string name="alert_open_title">Possible power interruption</string>
     <string name="alert_open_message">%1$s at %2$s. Acknowledge to stop the alarm and the backup alerts.</string>
+    <string name="error_too_many_codes">You already have 3 unused codes. Use one of them, or wait 15 minutes and try again.</string>
+    <string name="action_log_out">Log out</string>
+    <string name="log_out_title">Log out of this shed?</string>
+    <string name="log_out_cancel">Cancel</string>
+    <string name="log_out_shed_message">This phone will stop monitoring and cannot reconnect to this shed. Caretakers get no more alerts until you set up a new shed and they join with new codes. Events not yet sent are lost.</string>
+    <string name="log_out_caretaker_message">This phone will stop getting alerts for this shed. To get them again you need a new pairing code. Tell the shed owner.</string>
 </resources>

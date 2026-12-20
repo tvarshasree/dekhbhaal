@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 data class IssuedPairingCode(
     val code: String,
@@ -25,17 +26,27 @@ data class IssuedPairingCode(
 
 data class PairingCodeUiState(
     val isCreating: Boolean = false,
-    val latestCode: IssuedPairingCode? = null,
+    /** Codes that have not expired, one per caretaker position, newest last. */
+    val codes: List<IssuedPairingCode> = emptyList(),
     val ownerAuthRequired: Boolean = false,
     @param:StringRes val errorMessageRes: Int? = null,
-)
+) {
+    val latestCode: IssuedPairingCode? get() = codes.lastOrNull()
+}
+
+private fun List<IssuedPairingCode>.unexpired() =
+    filter { Instant.parse(it.expiresAt).isAfter(Instant.now()) }
 
 class PairingCodeViewModel(
     private val settingsStore: SettingsStore,
     private val gateway: ShedApiGateway,
+    /** Outlives this screen, so the codes are still there after going back. */
+    private val issuedCodes: MutableStateFlow<List<IssuedPairingCode>> = MutableStateFlow(emptyList()),
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PairingCodeUiState())
+    private val _uiState = MutableStateFlow(
+        PairingCodeUiState(codes = issuedCodes.value.unexpired()),
+    )
     val uiState: StateFlow<PairingCodeUiState> = _uiState.asStateFlow()
 
     fun generatePrimary() = generate(rank = "PRIMARY", backupOrder = null)
@@ -52,23 +63,27 @@ class PairingCodeViewModel(
             _uiState.update { it.copy(isCreating = true, errorMessageRes = null, ownerAuthRequired = false) }
             when (val outcome = gateway.createPairingCode(shedId, rank, backupOrder)) {
                 is PairingCodeOutcome.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            isCreating = false,
-                            latestCode = IssuedPairingCode(
-                                code = outcome.response.code,
-                                expiresAt = outcome.response.expiresAt,
-                                rank = outcome.response.rank,
-                                backupOrder = outcome.response.backupOrder,
-                            ),
-                        )
-                    }
+                    val issued = IssuedPairingCode(
+                        code = outcome.response.code,
+                        expiresAt = outcome.response.expiresAt,
+                        rank = outcome.response.rank,
+                        backupOrder = outcome.response.backupOrder,
+                    )
+                    val codes = issuedCodes.value.unexpired()
+                        .filterNot { it.rank == issued.rank && it.backupOrder == issued.backupOrder } + issued
+                    issuedCodes.value = codes
+                    _uiState.update { it.copy(isCreating = false, codes = codes) }
                 }
                 is PairingCodeOutcome.ApiFailure -> {
                     _uiState.update {
                         it.copy(
                             isCreating = false,
-                            errorMessageRes = ApiErrorMapper.messageFor(outcome.errorCode),
+                            // The only conflict here is the server limit of unused codes.
+                            errorMessageRes = if (outcome.errorCode == "CONFLICT") {
+                                R.string.error_too_many_codes
+                            } else {
+                                ApiErrorMapper.messageFor(outcome.errorCode)
+                            },
                         )
                     }
                 }
@@ -105,9 +120,10 @@ class PairingCodeViewModel(
     class Factory(
         private val settingsStore: SettingsStore,
         private val gateway: ShedApiGateway,
+        private val issuedCodes: MutableStateFlow<List<IssuedPairingCode>>,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            PairingCodeViewModel(settingsStore, gateway) as T
+            PairingCodeViewModel(settingsStore, gateway, issuedCodes) as T
     }
 }

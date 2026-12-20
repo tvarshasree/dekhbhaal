@@ -36,7 +36,7 @@ data class CaretakerUiState(
     val code: String = "",
     val name: String = "",
     val debugBaseUrl: String = "",
-    val allowDebugBaseUrl: Boolean = BuildConfig.ALLOW_DEBUG_BASE_URL,
+    val allowDebugBaseUrl: Boolean = false, // The server address field stays hidden.
     val isJoining: Boolean = false,
     @param:StringRes val joinErrorRes: Int? = null,
     val isSendingTest: Boolean = false,

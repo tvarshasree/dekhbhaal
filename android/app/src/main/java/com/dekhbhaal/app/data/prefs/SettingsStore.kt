@@ -161,6 +161,15 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             )
         }
 
+    /** Forgets the shed or caretaker membership. Only the chosen language stays. */
+    suspend fun clearForLogOut() {
+        dataStore.edit { prefs ->
+            val language = prefs[KEY_LANGUAGE]
+            prefs.clear()
+            if (language != null) prefs[KEY_LANGUAGE] = language
+        }
+    }
+
     suspend fun setLanguage(language: AppLanguage) {
         dataStore.edit { it[KEY_LANGUAGE] = language.tag }
     }

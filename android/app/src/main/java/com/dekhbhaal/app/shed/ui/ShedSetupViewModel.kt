@@ -26,7 +26,7 @@ data class ShedSetupUiState(
     val shedName: String = "",
     val ownerName: String = "",
     val debugBaseUrl: String = "",
-    val allowDebugBaseUrl: Boolean = BuildConfig.ALLOW_DEBUG_BASE_URL,
+    val allowDebugBaseUrl: Boolean = false, // The server address field stays hidden.
     val isSubmitting: Boolean = false,
     val hasPendingRecovery: Boolean = false,
     @param:StringRes val errorMessageRes: Int? = null,
